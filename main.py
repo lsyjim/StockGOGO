@@ -801,6 +801,32 @@ def _compose_recommendation(overall, scen_name, short_action, timing, result=Non
     return '|'.join(parts)
 
 
+def _stored_verdict(recommendation_str):
+    """從 watchlist recommendation 欄位取出第 5 段 verdict（無則回 ''）。"""
+    if not recommendation_str or '|' not in str(recommendation_str):
+        return ''
+    parts = str(recommendation_str).split('|')
+    return parts[4].strip() if len(parts) > 4 else ''
+
+
+def _scan_vs_report_note(prev_recommendation_str, result):
+    """清單原本的 Scan 快照裁決 vs 本次單檔報告裁決。
+
+    兩者計算口徑已一致（同價格窗、同引擎、同 build_verdict）；若仍不同，
+    只可能是「時點」不同（Scan 之後即時價變動、籌碼補到新交易日等）。
+    回傳要在報告上明示的提示字串；相同或無舊 verdict 時回 ''。
+    """
+    prev = _stored_verdict(prev_recommendation_str)
+    try:
+        new = str(((result or {}).get('decision_matrix') or {}).get('scenario', '') or '')
+    except Exception:
+        new = ''
+    if not prev or not new or prev == new:
+        return ''
+    return (f"清單原為 Scan 快照的「{prev}」，本報告以最新即時價／籌碼重算為「{new}」"
+            f"（計算口徑相同，差異來自資料時點），清單已同步更新為本報告結果")
+
+
 def load_r_signal_map(db_path):
     """讀取 {symbol: r_signal} 對照表供列表 R 徽章使用。欄位缺失時回傳空 dict。"""
     import sqlite3
@@ -1491,6 +1517,12 @@ class QuickAnalyzer:
     # 結構：{ index_symbol: (date_str, DataFrame) }，同一天內有效
     _index_hist_cache = {}
 
+    # Scan（scan_mode=True）與單檔報告共用的即時模式價格窗：依序嘗試，
+    # 取到後截成固定根數。兩條路徑必須同窗，否則 ma240 / pth_52w 不同
+    # → 等級不同（見 tests/test_scan_report_consistency.py）。
+    LIVE_HIST_PERIODS = ("1y", "6mo", "3mo")
+    LIVE_HIST_BARS = 250
+
     @classmethod
     def get_db(cls):
         if cls._db is None:
@@ -1757,8 +1789,12 @@ class QuickAnalyzer:
             else:
                 # 即時模式：取得最新數據
                 # 優先使用 DataSourceManager（富邦 API → yfinance）
-                # scan_mode：只抓 1 年（富邦只給 1 年，抓多年只會逼 fallback yfinance 拖慢）
-                _periods = ["1y"] if scan_mode else ["6mo", "3mo", "1y"]
+                # 一致性修正：Scan 與單檔報告「同一個價格窗」。舊版單檔先抓 6mo
+                # （約 120 根），Scan 抓 1y（約 250 根）→ 單檔 ma240=None、
+                # pth_52w 只看半年高點（被高估），導致 A 級 PTH 門檻、方向分
+                # 均線層數不同 → 清單徽章與完整報告等級不一致。
+                # 兩模式共用 LIVE_HIST_PERIODS，並截成固定 LIVE_HIST_BARS 根。
+                _periods = QuickAnalyzer.LIVE_HIST_PERIODS
                 hist = None
                 for attempt, period in enumerate(_periods):
                     try:
@@ -1776,6 +1812,9 @@ class QuickAnalyzer:
                     return None
 
                 hist = hist.dropna()
+                # 固定根數：批次快取（1y 切片≈250 根）與富邦（400 天≈270 根）
+                # 長度不同，截齊後技術面輸入逐根相同，不受資料來源影響。
+                hist = hist.tail(QuickAnalyzer.LIVE_HIST_BARS)
                 if len(hist) < 60:
                     print(f"{symbol}: 數據不足（少於60天，僅有 {len(hist)} 天）")
                     return None
@@ -2077,7 +2116,18 @@ class QuickAnalyzer:
                 )
 
             result["data_time"] = hist.index[-1].strftime('%Y-%m-%d %H:%M:%S')
-            
+
+            # 資料基準（純標示，不進任何分數）：讓 UI 能說清楚 Scan 快照與
+            # 單檔報告的差異只來自「時點」（即時價/籌碼更新），而非計算口徑。
+            result["analysis_basis"] = {
+                'mode': 'scan' if scan_mode else 'full',
+                'hist_bars': int(len(hist)),
+                'hist_start': hist.index[0].strftime('%Y-%m-%d'),
+                'hist_end': hist.index[-1].strftime('%Y-%m-%d'),
+                'price_source': price_source,
+                'analyzed_at': datetime.datetime.now().strftime('%Y-%m-%d %H:%M'),
+            }
+
             # 歷史模式：計算未來驗證數據
             if is_historical:
                 result["future_validation"] = QuickAnalyzer._calculate_future_validation(
@@ -5151,6 +5201,19 @@ class RecommendationDialog:
                  fg=DarkTheme.TEXT_SECONDARY, bg=DarkTheme.BG_MAIN).pack(side=tk.LEFT)
         tk.Label(meta, text=f"｜籌碼資料：{chip_txt}", font=("Arial", 10),
                  fg=chip_color, bg=DarkTheme.BG_MAIN).pack(side=tk.LEFT)
+        # 一致性：標示價格窗與分析時點（與 Scan 同口徑，差異只會來自時點）
+        _basis = (self.result or {}).get('analysis_basis') or {}
+        if _basis:
+            tk.Label(meta, text=(f"｜日K {_basis.get('hist_bars', '—')} 根"
+                                 f"（{_basis.get('hist_start', '')}~{_basis.get('hist_end', '')}）"
+                                 f"｜分析於 {_basis.get('analyzed_at', '—')}"),
+                     font=("Arial", 10), fg=DarkTheme.TEXT_SECONDARY,
+                     bg=DarkTheme.BG_MAIN).pack(side=tk.LEFT)
+        _cmp = (self.result or {}).get('scan_compare_note')
+        if _cmp:
+            tk.Label(body, text=f"⚠️ {_cmp}", font=("Arial", 10), fg=DarkTheme.NEUTRAL_COLOR,
+                     bg=DarkTheme.BG_MAIN, anchor="w", justify=tk.LEFT,
+                     wraplength=900).pack(fill=tk.X, pady=(2, 0))
 
     # ── 02 分期建議 ─────────────────────────────────────────────────────
     def _build_block_02_term_advice(self):
@@ -7473,7 +7536,20 @@ class StockAnalysisApp(tk.Tk):
                                 overall, scenario, short_action, timing, result)
                         else:
                             recommendation_str = str(rec)
-                        
+
+                        # 與清單上的 Scan 快照比對：不同就在報告上明示（不靜默覆蓋）
+                        try:
+                            import sqlite3 as _sq
+                            with _sq.connect(self.db.db_name) as _c:
+                                _row = _c.execute(
+                                    "SELECT recommendation FROM watchlist WHERE symbol = ?",
+                                    (symbol,)).fetchone()
+                            _note = _scan_vs_report_note(_row[0] if _row else '', result)
+                            if _note:
+                                result['scan_compare_note'] = _note
+                        except Exception as _sce:
+                            print(f"[一致性] Scan 快照比對略過: {_sce}")
+
                         self.db.save_analysis(
                             symbol,
                             result['technical']['signal'],
@@ -7483,6 +7559,18 @@ class StockAnalysisApp(tk.Tk):
                         )
                         # 同步更新自選股的建議
                         self.db.update_recommendation(symbol, recommendation_str)
+                        # 分數/趨勢/乖離也同源同步（舊版只更新建議字串 → 清單出現
+                        # 「新等級配 Scan 舊分數」的混搭）。欄位口徑與 Scan 寫回相同。
+                        try:
+                            _dm = result.get('decision_matrix') or {}
+                            _tr = result.get('trend') if isinstance(result.get('trend'), dict) else {}
+                            _bs = result.get('bias') if isinstance(result.get('bias'), dict) else {}
+                            self.db.update_quant_data(
+                                symbol, quant_score=_dm.get('score', 50),
+                                trend_status=_tr.get('primary_trend', '盤整'),
+                                bias_20=_bs.get('bias_20', 0))
+                        except Exception as _qe:
+                            print(f"[一致性] quant_score 同步略過: {_qe}")
                         self.refresh_watchlist()
                     except Exception as e:
                         print(f"儲存分析結果錯誤: {e}")
