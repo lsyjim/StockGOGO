@@ -48,10 +48,11 @@ except ImportError:
     print("[MarketTrendManager] 警告：trend_scanner 模組未找到")
 
 try:
-    from data_fetcher import WukongAPI, DataSourceManager
+    from industry_provider import IndustryProvider
     API_AVAILABLE = True
 except ImportError:
     API_AVAILABLE = False
+    print("[MarketTrendManager] 警告：industry_provider 模組未找到，將使用模擬數據")
 
 
 # ============================================================================
@@ -319,7 +320,7 @@ class MarketTrendManager:
                 # 轉換格式
                 self._sectors_cache = self._convert_themes_to_sectors(themes)
             else:
-                # 直接使用 WukongAPI
+                # 直接使用 IndustryProvider（免費來源）
                 self._sectors_cache = self._fetch_sectors_from_api()
             
             self._last_update = datetime.now()
@@ -377,7 +378,9 @@ class MarketTrendManager:
     
     def _fetch_sectors_from_api(self) -> List[SectorInfo]:
         """
-        直接從 WukongAPI 取得族群數據
+        直接從 IndustryProvider 取得族群數據
+
+        產業：twstock / TWSE-TPEx OpenAPI；概念股：本地 theme_map.json
         """
         sectors = []
         
@@ -386,7 +389,7 @@ class MarketTrendManager:
         
         try:
             # 取得產業
-            industries = WukongAPI.get_industry_list() or []
+            industries = IndustryProvider.get_industry_list() or []
             for ind in industries:
                 if isinstance(ind, dict):
                     sectors.append(SectorInfo(
@@ -399,7 +402,7 @@ class MarketTrendManager:
                     ))
             
             # 取得概念股
-            concepts = WukongAPI.get_concept_list() or []
+            concepts = IndustryProvider.get_concept_list() or []
             for con in concepts:
                 if isinstance(con, dict):
                     sectors.append(SectorInfo(
@@ -424,22 +427,30 @@ class MarketTrendManager:
     
     def _fetch_constituents(self, sector_id: str) -> List[StockInfo]:
         """
-        從 API 取得成分股
+        取得成分股（IndustryProvider：產業 twstock/OpenAPI、題材 theme_map.json）
+
+        IndustryProvider 以「名稱」為鍵（免費來源沒有數字 id），而 scanner 路徑下
+        sector_id 其實是名次，所以能查到 SectorInfo 時優先用 sector_name；
+        分類未知時產業與題材互為備援。
         """
         stocks = []
-        
+
         if not API_AVAILABLE:
             return self._get_mock_stocks()
-        
+
         try:
             # 根據 sector_id 判斷是產業還是概念股
             sector = self.get_sector_by_id(sector_id)
-            
-            if sector and sector.category == '產業':
-                raw_stocks = WukongAPI.get_industry_stocks(sector_id, 50)
+            key = sector.sector_name if (sector and sector.sector_name) else sector_id
+            is_concept = bool(sector) and sector.category != '產業'
+
+            if is_concept:
+                raw_stocks = (IndustryProvider.get_concept_stocks(key, 50)
+                              or IndustryProvider.get_industry_stocks(key, 50))
             else:
-                raw_stocks = WukongAPI.get_concept_stocks(sector_id, 50)
-            
+                raw_stocks = (IndustryProvider.get_industry_stocks(key, 50)
+                              or IndustryProvider.get_concept_stocks(key, 50))
+
             if raw_stocks:
                 for s in raw_stocks:
                     if isinstance(s, dict):
