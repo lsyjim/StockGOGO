@@ -370,3 +370,186 @@ def watchlist_cell(verdict: dict) -> str:
     g = verdict.get('grade', '')
     act = verdict.get('action_short', '') or verdict.get('overall_text', '')
     return f"{g} {act}".strip()
+
+
+# ── AI 判讀用精簡報告（純顯示，結果不得回接任何決策引擎）──────────────────
+_AI_REPORT_MAX_CHARS = 4000
+
+
+def _ai_fmt(x, dec=2, sign=False):
+    v = _num(x)
+    if v is None:
+        return None
+    return f"{v:+,.{dec}f}" if sign else f"{v:,.{dec}f}"
+
+
+def _ai_days(d):
+    if not isinstance(d, (int, float)) or d == 0:
+        return None
+    return f"連{abs(int(d))}日{'買' if d > 0 else '賣'}超"
+
+
+def build_ai_report(analysis_result: dict, verdict: dict | None = None) -> str:
+    """
+    AI 判讀用的精簡 Markdown。一律從 build_verdict 的結果取值（單一真相源），
+    不重算任何分數；空值欄位省略；總長控制在約 4,000 字內。
+    """
+    result = analysis_result or {}
+    v = verdict if verdict is not None else build_verdict(result)
+    sec = []
+
+    def _add(title, lines):
+        lines = [ln for ln in lines if ln]
+        if lines:
+            sec.append(f"## {title}\n" + "\n".join(lines))
+
+    # 基本
+    name = v.get('name') or v.get('symbol') or ''
+    sym = v.get('symbol') or ''
+    is_hist = bool(result.get('is_historical'))
+    a_date = (result.get('analysis_date') if is_hist else None) or v.get('data_date') or ''
+    head = [f"# {sym} {name}".rstrip()]
+    head.append(f"- 分析日期：{a_date}" + ("（歷史回溯分析）" if is_hist else "") if a_date else None)
+    cp = _ai_fmt(result.get('current_price'))
+    head.append(f"- 現價：{cp}" if cp else None)
+    sec.append("\n".join(h for h in head if h))
+
+    # 評級
+    g = []
+    if v.get('grade_label') or v.get('grade'):
+        g.append(f"- 評級：{v.get('grade', '')}（{v.get('grade_label', '')}）")
+    sc = _ai_fmt(v.get('score'), 0)
+    g.append(f"- 方向位置分（總分，不含時機分級）：{sc}" if sc else None)
+    g.append(f"- 信心：{v.get('confidence')}" if v.get('confidence') else None)
+    g.append(f"- 綜合建議：{v.get('overall_text')}" if v.get('overall_text') else None)
+    g.append(f"- 動作：{v.get('action_short')}" if v.get('action_short') else None)
+    _add("評級與總分", g)
+
+    # 各面向分數
+    scores = v.get('scores') or {}
+    notes = v.get('score_notes') or {}
+    labels = {'direction': '方向', 'position': '位置', 'timing': '時機'}
+    s_lines = []
+    for k, lab in labels.items():
+        val = scores.get(k)
+        if val is None or val == '':
+            continue
+        note = notes.get(k)
+        s_lines.append(f"- {lab}：{val}" + (f"（{note}）" if note and note != '—' else ''))
+    for step in (v.get('adjustments') or [])[:6]:
+        if not isinstance(step, dict):
+            continue
+        chg = f"{step.get('from')}→{step.get('to')}" if step.get('from') is not None and step.get('to') is not None else ''
+        txt = " ".join(x for x in (step.get('stage', ''), chg, step.get('reason', '')) if x)
+        if txt:
+            s_lines.append(f"- 裁決軌跡：{txt}")
+    _add("各面向分數與說明", s_lines)
+
+    # 分期建議
+    ta = v.get('term_advice') or {}
+    t_lines = []
+    for k, lab in (('short', '短線 5–20 日'), ('mid', '中線 1–3 月'), ('long', '長線 3–6 月')):
+        a = ta.get(k) or {}
+        act = a.get('action')
+        if act and act != '—':
+            t_lines.append(f"- {lab}：{act}" + (f" — {a['reason']}" if a.get('reason') else ''))
+    _add("多空與長短期建議", t_lines)
+
+    # 籌碼
+    cs = v.get('chip_summary') or {}
+    c_lines = []
+    fd, td = _ai_days(cs.get('foreign_days')), _ai_days(cs.get('trust_days'))
+    c_lines.append(f"- 外資：{fd}" if fd else None)
+    c_lines.append(f"- 投信：{td}" if td else None)
+    if cs.get('reliable') is False:
+        c_lines.append(f"- 注意：籌碼資料缺 {len(cs.get('missing_dates') or [])} 日，已排除於連買計算")
+    if (v.get('chip_strength') or {}).get('available'):
+        c_lines.append(f"- 籌碼強度：{chip_strength_line(v)}")
+    detail = [d for d in (v.get('chip_detail') or []) if isinstance(d, dict) and not d.get('is_missing')]
+    if detail:
+        c_lines.append("- 近日法人買賣超（張；外資/投信/自營/合計）：")
+        for d in detail[:5]:
+            nets = [_ai_fmt(d.get(k), 0, sign=True) or '—'
+                    for k in ('foreign_net', 'trust_net', 'dealer_net', 'total_net')]
+            c_lines.append(f"  - {d.get('date', '')}：{' / '.join(nets)}")
+    _add("籌碼", c_lines)
+
+    # 月營收
+    ev = v.get('evidence') or {}
+    r_lines = []
+    yoy = _num(ev.get('revenue_yoy'))
+    r_lines.append(f"- 月營收 YoY：{yoy * 100:+.1f}%" + ("（創 12 個月新高）" if ev.get('rev_12m_high') else '')
+                   if yoy is not None else None)
+    r_lines.append(f"- 組合標籤：{ev.get('combo_tag')}" if ev.get('combo_tag') else None)
+    _add("月營收", r_lines)
+
+    # 量價
+    vp = v.get('volume_profile') or {}
+    vp_lines = []
+    tv, av = _ai_fmt(vp.get('today_volume'), 0), _ai_fmt(vp.get('avg_volume'), 0)
+    vp_lines.append(f"- 今日量：{tv} 張" + (f"（20 日均量 {av} 張）" if av else '') if tv else None)
+    vr = _ai_fmt(vp.get('vol_ratio'))
+    vp_lines.append(f"- 量比：{vr}" if vr else None)
+    vz = _ai_fmt(vp.get('volume_zscore'))
+    vp_lines.append(f"- 量能 Z：{vz}" if vz else None)
+    vp_lines.append(f"- 均量結構：{vp.get('volume_trend')}" if vp.get('volume_trend') else None)
+    vp_lines.append(f"- 量能異常：{vp.get('spike_signal')}" if vp.get('spike_signal') else None)
+    sigs = [s for s in (vp.get('vp_signals') or []) if s]
+    vp_lines.append(f"- 量價訊號：{'、'.join(map(str, sigs))}" if sigs else None)
+    pth = _ai_fmt(ev.get('pth'), 3)
+    if pth:
+        dh = _ai_fmt(ev.get('dist_from_high'), 1, sign=True)
+        vp_lines.append(f"- 52 週高位置 PTH：{pth}" + (f"（距 52 週高 {dh}%）" if dh else ''))
+    rs = ev.get('rs_rank') if ev.get('rs_rank') is not None else ev.get('rs_score')
+    rs_t = _ai_fmt(rs, 0)
+    vp_lines.append(f"- RS 同儕排名：{rs_t}" if rs_t else None)
+    trig = [t for t in (ev.get('triggers') or []) if t]
+    vp_lines.append(f"- 時機觸發：{'；'.join(map(str, trig[:6]))}" if trig else None)
+    _add("量價分布與技術位置", vp_lines)
+
+    # 進出場計畫
+    p = v.get('plan') or {}
+    p_lines = []
+    if p.get('is_exit'):
+        p_lines.append("- 版型：出場計畫")
+        for k, lab in (('exit_ref', '出場參考價'), ('holder_stop', '持有者停損'), ('downside_ref', '下檔風險參考')):
+            x = _ai_fmt(p.get(k))
+            p_lines.append(f"- {lab}：{x}" if x else None)
+    else:
+        ez = p.get('entry_zone')
+        if isinstance(ez, (list, tuple)) and len(ez) == 2 and _ai_fmt(ez[0]) != _ai_fmt(ez[1]):
+            p_lines.append(f"- 進場區：{_ai_fmt(ez[0])} – {_ai_fmt(ez[1])}")
+        sl = _ai_fmt(p.get('stop_loss'))
+        p_lines.append(f"- 停損：{sl}（ATR×{_ai_fmt(p.get('stop_atr_mult'), 1)}）" if sl else None)
+        tg = _ai_fmt(p.get('target'))
+        p_lines.append(f"- 目標價：{tg}" if tg else None)
+        rr = _num(p.get('rr'))
+        p_lines.append(f"- 風報比：{rr:.1f}" if rr is not None and rr > 0 else None)
+        pp = _num(p.get('position_pct'))
+        if pp is not None:
+            p_lines.append(f"- 建議部位：{pp:.1f}%（portfolio_engine）")
+        elif p.get('position_note'):
+            p_lines.append(f"- 建議部位：{p.get('position_note')}")
+    _add("進出場計畫與停損", p_lines)
+
+    # 題材
+    th = ev.get('theme') or {}
+    th_lines = []
+    if th.get('theme_name'):
+        extra = []
+        if th.get('theme_rank_pct') is not None:
+            extra.append(f"題材強度 {_ai_fmt(th.get('theme_rank_pct'), 0)}")
+        if th.get('is_theme_leader'):
+            extra.append("題材龍頭")
+        elif th.get('is_top_theme'):
+            extra.append("強勢題材")
+        th_lines.append(f"- 所屬題材：{th['theme_name']}" + (f"（{'・'.join(extra)}）" if extra else ''))
+    _add("題材歸屬", th_lines)
+
+    # 警示
+    _add("系統警示", [f"- {w}" for w in (v.get('warnings') or []) if w])
+
+    text = "\n\n".join(sec)
+    if len(text) > _AI_REPORT_MAX_CHARS:
+        text = text[:_AI_REPORT_MAX_CHARS - 20].rstrip() + "\n…（以下截斷）"
+    return text

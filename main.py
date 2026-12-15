@@ -4815,6 +4815,13 @@ class RecommendationDialog:
                             'adjustments': [], 'plan': {}, 'volume_profile': {}, 'chip_detail': [],
                             'chip_summary': {}, 'evidence': {}, 'warnings': ['分析資料不足']}
 
+        # AI 判讀：分頁列（點「AI 判讀」後才出現）+ 報告分頁宿主。報告內容不受影響。
+        self._ai_panel = None
+        self._ai_host = None
+        self._tabbar = None
+        self._report_host = tk.Frame(self.dialog, bg=DarkTheme.BG_MAIN)
+        self._report_host.pack(fill=tk.BOTH, expand=True)
+
         # 主框架 - 使用 Canvas 實現滾動
         self._create_scrollable_frame()
 
@@ -4835,15 +4842,78 @@ class RecommendationDialog:
         # 但 fg='white' 仍生效 → 白字畫在白面上＝看起來是「白底無字按鈕」。
         # 修法：改用跨平台會正確著色的 ttk.Button（與其他關閉鈕一致），文字恢復可見。
         btn_frame = tk.Frame(self.dialog, bg=DarkTheme.BG_MAIN)
-        btn_frame.pack(fill=tk.X, pady=10)
-        ttk.Button(btn_frame, text="關閉視窗", command=self._on_close,
-                   width=15, cursor="hand2").pack()
+        btn_frame.pack(side=tk.BOTTOM, fill=tk.X, pady=10, before=self._report_host)
+        _btn_inner = tk.Frame(btn_frame, bg=DarkTheme.BG_MAIN)
+        _btn_inner.pack()
+        ttk.Button(_btn_inner, text="AI 判讀", command=self._show_ai_tab,
+                   width=12, cursor="hand2").pack(side=tk.LEFT, padx=6)
+        ttk.Button(_btn_inner, text="關閉視窗", command=self._on_close,
+                   width=15, cursor="hand2").pack(side=tk.LEFT, padx=6)
         
         # 視窗關閉時清理綁定
         self.dialog.protocol("WM_DELETE_WINDOW", self._on_close)
     
+    # ── AI 判讀分頁（結果僅顯示與存檔，不回接任何決策/下單模組）──────────
+    _AI_COLORS = {
+        'BG_MAIN': DarkTheme.BG_MAIN, 'BG_CARD': DarkTheme.BG_CARD, 'BG_HEADER': DarkTheme.BG_HEADER,
+        'TEXT_PRIMARY': DarkTheme.TEXT_PRIMARY, 'TEXT_SECONDARY': DarkTheme.TEXT_SECONDARY,
+        'TEXT_TITLE': DarkTheme.TEXT_TITLE, 'BORDER_COLOR': DarkTheme.BORDER_COLOR,
+        'ACCENT_GOLD': DarkTheme.ACCENT_GOLD,
+    }
+
+    def _ensure_tabbar(self):
+        if self._tabbar is not None:
+            return
+        self._tabbar = tk.Frame(self.dialog, bg=DarkTheme.BG_MAIN)
+        self._tabbar.pack(side=tk.TOP, fill=tk.X, padx=10, pady=(6, 0), before=self._report_host)
+        self._tab_labels = {}
+        for key, text in (('report', '完整報告'), ('ai', 'AI 判讀')):
+            lb = tk.Label(self._tabbar, text=f"  {text}  ", font=("Arial", 11, "bold"), cursor="hand2",
+                          bg=DarkTheme.BG_MAIN, fg=DarkTheme.TEXT_SECONDARY, pady=4)
+            lb.pack(side=tk.LEFT, padx=(0, 4))
+            lb.bind("<Button-1>", lambda e, k=key: self._switch_tab(k))
+            self._tab_labels[key] = lb
+        tk.Frame(self._tabbar, bg=DarkTheme.BORDER_COLOR, height=1).pack(side=tk.BOTTOM, fill=tk.X)
+
+    def _switch_tab(self, key):
+        for k, lb in (getattr(self, '_tab_labels', {}) or {}).items():
+            lb.config(fg=DarkTheme.TEXT_TITLE if k == key else DarkTheme.TEXT_SECONDARY,
+                      bg=DarkTheme.BG_CARD if k == key else DarkTheme.BG_MAIN)
+        if key == 'ai':
+            try:
+                if self._unbind_mousewheel:
+                    self._unbind_mousewheel()
+            except Exception:
+                pass
+            self._report_host.pack_forget()
+            self._ai_host.pack(fill=tk.BOTH, expand=True, after=self._tabbar)
+        else:
+            if self._ai_host is not None:
+                self._ai_host.pack_forget()
+            self._report_host.pack(fill=tk.BOTH, expand=True, after=self._tabbar)
+
+    def _show_ai_tab(self):
+        try:
+            self._ensure_tabbar()
+            if self._ai_panel is None:
+                from ai_panel import AIInterpretPanel
+                self._ai_host = tk.Frame(self.dialog, bg=DarkTheme.BG_MAIN)
+                self._ai_panel = AIInterpretPanel(self._ai_host, self.result, self.verdict,
+                                                  db=getattr(self.parent, 'db', None),
+                                                  colors=self._AI_COLORS)
+                self._ai_panel.pack(fill=tk.BOTH, expand=True, padx=6, pady=4)
+            self._switch_tab('ai')
+        except Exception as e:
+            import traceback; traceback.print_exc()
+            messagebox.showerror("AI 判讀", f"無法開啟 AI 判讀面板：{e}", parent=self.dialog)
+
     def _on_close(self):
         """視窗關閉時清理滾輪綁定"""
+        try:
+            if getattr(self, '_ai_panel', None) is not None:
+                self._ai_panel.shutdown()
+        except Exception:
+            pass
         try:
             # 使用保存的解綁函數
             if hasattr(self, '_unbind_mousewheel') and self._unbind_mousewheel:
@@ -4866,8 +4936,8 @@ class RecommendationDialog:
     
     def _create_scrollable_frame(self):
         """創建可滾動的主框架（完整修復版）"""
-        # 外層容器
-        container = tk.Frame(self.dialog, bg=DarkTheme.BG_MAIN)
+        # 外層容器（放在報告分頁宿主內；AI 判讀分頁切換時整塊隱藏）
+        container = tk.Frame(getattr(self, '_report_host', None) or self.dialog, bg=DarkTheme.BG_MAIN)
         container.pack(fill=tk.BOTH, expand=True, padx=10, pady=5)
         
         # Canvas
