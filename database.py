@@ -168,9 +168,56 @@ class WatchlistDatabase:
                 UNIQUE(index_code, cache_date)
             )
         ''')
-        
+
+        # AI 判讀存檔（僅顯示與歷史查詢用，不回接任何決策引擎）
+        cursor.execute('''
+            CREATE TABLE IF NOT EXISTS ai_interpretations (
+                id            INTEGER PRIMARY KEY AUTOINCREMENT,
+                symbol        TEXT NOT NULL,
+                analysis_date TEXT,
+                provider      TEXT,
+                model         TEXT,
+                mode          TEXT,
+                question      TEXT,
+                prompt_chars  INTEGER,
+                response      TEXT,
+                elapsed_sec   REAL,
+                created_at    TEXT
+            )
+        ''')
+        cursor.execute('CREATE INDEX IF NOT EXISTS idx_ai_interp_symbol '
+                       'ON ai_interpretations(symbol, created_at)')
+
         conn.commit()
         conn.close()
+
+    # ── AI 判讀存檔 ─────────────────────────────────────────────────────
+    def save_ai_interpretation(self, symbol, analysis_date, provider, model, mode,
+                               question, prompt_chars, response, elapsed_sec):
+        conn = sqlite3.connect(self.db_name)
+        try:
+            cur = conn.execute(
+                'INSERT INTO ai_interpretations (symbol, analysis_date, provider, model, mode, '
+                'question, prompt_chars, response, elapsed_sec, created_at) '
+                'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+                (symbol, analysis_date, provider, model, mode, question or '', int(prompt_chars or 0),
+                 response, float(elapsed_sec or 0),
+                 datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")))
+            conn.commit()
+            return cur.lastrowid
+        finally:
+            conn.close()
+
+    def get_ai_interpretations(self, symbol, limit=50):
+        conn = sqlite3.connect(self.db_name)
+        conn.row_factory = sqlite3.Row
+        try:
+            rows = conn.execute(
+                'SELECT * FROM ai_interpretations WHERE symbol = ? '
+                'ORDER BY created_at DESC, id DESC LIMIT ?', (symbol, int(limit))).fetchall()
+            return [dict(r) for r in rows]
+        finally:
+            conn.close()
     
     def add_stock(self, symbol, name="", market="台股", notes="", industry="未分類"):
         """新增自選股（v4.5.17 支援族群分類）"""

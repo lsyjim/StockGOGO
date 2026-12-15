@@ -11,7 +11,8 @@ trend_scanner.py - 近五日熱門題材掃描器 (5-Day Hot Theme Scanner)
 ================================================================================
 
 1. 初篩 (Pre-filter)
-   - 從 WukongAPI 取得所有產業與概念股
+   - 從 IndustryProvider 取得所有產業（twstock / TWSE-TPEx OpenAPI）
+     與題材分群（本地 theme_map.json）
    - 根據當日漲跌家數比排序，選取前 20 名板塊
 
 2. 鑽取 (Drill-down)
@@ -77,11 +78,18 @@ except ImportError:
     print("[TrendScanner] 警告：pandas 未安裝，將使用簡易輸出格式")
 
 try:
-    from data_fetcher import WukongAPI, DataSourceManager
+    from data_fetcher import DataSourceManager
     API_AVAILABLE = True
 except ImportError:
     API_AVAILABLE = False
     print("[TrendScanner] 警告：data_fetcher 模組未找到，將使用模擬數據")
+
+try:
+    from industry_provider import IndustryProvider
+    INDUSTRY_PROVIDER_AVAILABLE = True
+except ImportError:
+    INDUSTRY_PROVIDER_AVAILABLE = False
+    print("[TrendScanner] 警告：industry_provider 模組未找到，板塊分類將使用模擬數據")
 
 
 # ============================================================================
@@ -580,9 +588,9 @@ class SectorMomentumScanner:
         
         self._stats['api_calls'] += 1
         
-        if API_AVAILABLE:
+        if INDUSTRY_PROVIDER_AVAILABLE:
             try:
-                result = WukongAPI.get_industry_list()
+                result = IndustryProvider.get_industry_list()
                 if result:
                     self._cache[cache_key] = result
                     self._cache_time[cache_key] = datetime.now()
@@ -602,9 +610,9 @@ class SectorMomentumScanner:
         
         self._stats['api_calls'] += 1
         
-        if API_AVAILABLE:
+        if INDUSTRY_PROVIDER_AVAILABLE:
             try:
-                result = WukongAPI.get_concept_list()
+                result = IndustryProvider.get_concept_list()
                 if result:
                     self._cache[cache_key] = result
                     self._cache_time[cache_key] = datetime.now()
@@ -624,9 +632,9 @@ class SectorMomentumScanner:
         
         self._stats['api_calls'] += 1
         
-        if API_AVAILABLE:
+        if INDUSTRY_PROVIDER_AVAILABLE:
             try:
-                result = WukongAPI.get_industry_stocks(industry_id, 50)
+                result = IndustryProvider.get_industry_stocks(industry_id, 50)
                 if result:
                     self._cache[cache_key] = result
                     self._cache_time[cache_key] = datetime.now()
@@ -646,9 +654,9 @@ class SectorMomentumScanner:
         
         self._stats['api_calls'] += 1
         
-        if API_AVAILABLE:
+        if INDUSTRY_PROVIDER_AVAILABLE:
             try:
-                result = WukongAPI.get_concept_stocks(concept_id, 50)
+                result = IndustryProvider.get_concept_stocks(concept_id, 50)
                 if result:
                     self._cache[cache_key] = result
                     self._cache_time[cache_key] = datetime.now()

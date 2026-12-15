@@ -1,7 +1,7 @@
 """
 chip_data_manager.py — 籌碼資料層（FinMind 主源 + 官方備援 + 本地連買計算）
 
-設計目標（取代舊 _analyze_chip_flow_wukong / _crawl_invest）：
+設計目標（取代舊的第三方籌碼 API 與 _crawl_invest）：
   1. FinMind 為主源，資料落地 SQLite（chip_daily），單位一律「張」。
   2. 連買/連賣天數改為「依交易日曆本地計算」，而非 API 回傳筆數。
   3. 缺日偵測：交易日曆上該日無資料列或值為 NULL → 標記 reliable=False，
@@ -1402,7 +1402,7 @@ def _fmt_lots(val):
 
 
 def _fmt_streak(days, net):
-    """(顯示字串, 訊號) — 沿用舊 wukong 格式語意。"""
+    """(顯示字串, 訊號) — 沿用舊版籌碼顯示格式語意。"""
     if days > 0:
         if days >= 2:
             return f"連{days}日買超", "偏多"

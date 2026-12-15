@@ -55,5 +55,12 @@ image.png
 info_cache.json
 r_positions.json
 
+# 產業／族群快取（industry_provider.py，1 天 TTL，執行期資料）
+industry_cache.json
+
 # 富邦登入偏好（含身分證字號/憑證路徑，不含密碼）
 fubon_login_prefs.json
+
+# AI 判讀本機設定（無密鑰，但含本機 CLI 路徑）
+ai_settings.json
+ai_settings.json.tmp

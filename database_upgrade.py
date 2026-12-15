@@ -538,33 +538,21 @@ class WatchlistDatabaseV2:
     def _fetch_industry(self, symbol: str) -> str:
         """
         自動取得股票的產業資訊
-        
-        優先順序：
-        1. WukongAPI.get_stock_info
-        2. twstock 模組
-        3. 預設為空
+
+        優先順序（由 IndustryProvider 內部依序嘗試，全部免費來源）：
+        1. twstock.codes[symbol].group（離線、零網路）
+        2. TWSE / TPEx OpenAPI 上市櫃公司基本資料的產業別（1 天 TTL 快取）
+        3. 取不到則回傳空字串
         """
         industry = ''
-        
-        # 嘗試使用 WukongAPI
+
         try:
-            from data_fetcher import WukongAPI
-            
-            # 嘗試從產業列表中找
-            industries = WukongAPI.get_industry_list() or []
-            for ind in industries:
-                stocks = WukongAPI.get_industry_stocks(ind.get('id', ''), 100) or []
-                for s in stocks:
-                    if s.get('symbol') == symbol:
-                        industry = ind.get('name', '')
-                        break
-                if industry:
-                    break
-                    
+            from industry_provider import IndustryProvider
+            industry = IndustryProvider.get_industry(symbol) or ''
         except Exception:
             pass
-        
-        # 嘗試使用 twstock
+
+        # IndustryProvider 不可用時的最後保險：直接查 twstock
         if not industry:
             try:
                 import twstock
@@ -572,7 +560,7 @@ class WatchlistDatabaseV2:
                     industry = twstock.codes[symbol].group or ''
             except Exception:
                 pass
-        
+
         return industry
     
     def auto_tag_all_stocks(self) -> int:
