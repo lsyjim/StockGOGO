@@ -607,6 +607,8 @@ class AIInterpretPanel(tk.Frame, _UIDispatch):
         self.model_var = tk.StringVar()
         self.mode_var = tk.StringVar(value=lu.get('mode') if lu.get('mode') in AI.MODES else 'full')
         self.history_var = tk.StringVar()
+        self.web_var = tk.BooleanVar(value=bool(s.get('web_enabled', True)))
+        self._web_cap = {}          # provider key -> (ok, reason)
         self._build()
         self._refresh_models(prefer=lu.get('model') if lu.get('provider') == prov else None)
         self._check_status()
@@ -683,11 +685,23 @@ class AIInterpretPanel(tk.Frame, _UIDispatch):
                            activebackground=c['BG_MAIN'], activeforeground=c['TEXT_PRIMARY'],
                            font=("Arial", 11)).pack(side=tk.LEFT, padx=(0, 12))
 
+        # 網路查詢
+        self._lbl(grid, "網路查詢").grid(row=3, column=0, sticky='w', pady=3)
+        r3 = tk.Frame(grid, bg=c['BG_MAIN'])
+        r3.grid(row=3, column=1, sticky='we', pady=3)
+        self.web_chk = tk.Checkbutton(r3, text="允許網路查詢", variable=self.web_var, command=self._on_web_toggle,
+                                      fg=c['TEXT_PRIMARY'], bg=c['BG_MAIN'], selectcolor=c['BG_CARD'],
+                                      activebackground=c['BG_MAIN'], activeforeground=c['TEXT_PRIMARY'],
+                                      font=("Arial", 11))
+        self.web_chk.pack(side=tk.LEFT)
+        self.web_note = self._lbl(r3, "", font=("Arial", 9))
+        self.web_note.pack(side=tk.LEFT, padx=8)
+
         # 補充問題
-        self._lbl(grid, "補充問題").grid(row=3, column=0, sticky='nw', pady=3)
+        self._lbl(grid, "補充問題").grid(row=4, column=0, sticky='nw', pady=3)
         self.q_text = tk.Text(grid, height=2, bg=c['BG_CARD'], fg=c['TEXT_PRIMARY'], relief=tk.FLAT,
                               insertbackground=c['TEXT_PRIMARY'], font=("Arial", 11), wrap=tk.WORD)
-        self.q_text.grid(row=3, column=1, sticky='we', pady=3)
+        self.q_text.grid(row=4, column=1, sticky='we', pady=3)
 
         # 按鈕列
         r4 = tk.Frame(wrap, bg=c['BG_MAIN'])
@@ -721,15 +735,49 @@ class AIInterpretPanel(tk.Frame, _UIDispatch):
         sb.pack(side=tk.RIGHT, fill=tk.Y)
         self.out.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
         self.out.tag_configure('err', foreground=_ERR_COLOR)
+        self.out.tag_configure('src_head', foreground=c['TEXT_TITLE'])
+        self.out.tag_configure('link', foreground="#5FA8E0", underline=True)
+        self.out.tag_bind('link', '<Enter>', lambda e: self.out.config(cursor='hand2'))
+        self.out.tag_bind('link', '<Leave>', lambda e: self.out.config(cursor=''))
         self._set_output("尚未判讀。選擇來源與模式後按「開始判讀」。", meta="")
 
-    def _set_output(self, text, meta=None, err=False):
+    def _set_output(self, text, meta=None, err=False, sources=None):
         self.out.config(state=tk.NORMAL)
         self.out.delete('1.0', tk.END)
         self.out.insert('1.0', text or '', ('err',) if err else ())
+        if sources:
+            self.out.insert(tk.END, "\n\n來源（點擊以瀏覽器開啟）：\n", ('src_head',))
+            for i, src in enumerate(sources, 1):
+                tag = f"link{i}"
+                label = " · ".join(x for x in (src.get('source'), src.get('date') or '日期不明') if x)
+                self.out.insert(tk.END, f"{i}. {src.get('title') or src.get('url')}（{label}）\n   ")
+                self.out.insert(tk.END, src.get('url', ''), ('link', tag))
+                self.out.insert(tk.END, "\n")
+                self.out.tag_bind(tag, '<Button-1>', lambda e, u=src.get('url', ''): webbrowser.open(u))
         self.out.config(state=tk.DISABLED)
         if meta is not None:
             self.meta_lbl.config(text=meta)
+
+    # ── 網路查詢 ──
+    def _on_web_toggle(self):
+        AI.update_settings(lambda st: st.__setitem__('web_enabled', bool(self.web_var.get())))
+        self._update_web_note()
+
+    def _update_web_note(self):
+        cap = self._web_cap.get(self._prov_key())
+        if cap is not None and not cap[0]:
+            self.web_chk.config(state=tk.DISABLED)
+            self.web_note.config(text=f"此來源網路查詢已停用：{cap[1]}", fg=_ERR_COLOR)
+            return
+        self.web_chk.config(state=tk.NORMAL)
+        if self.web_var.get():
+            self.web_note.config(text="含網路查詢，約需 1～3 分鐘", fg=self.c['TEXT_SECONDARY'])
+        else:
+            self.web_note.config(text="")
+
+    def _web_effective(self, key):
+        cap = self._web_cap.get(key)
+        return bool(self.web_var.get()) and (cap is None or cap[0])
 
     # ── 來源 / 模型 / 狀態 ──
     def _on_provider_change(self):
@@ -767,6 +815,12 @@ class AIInterpretPanel(tk.Frame, _UIDispatch):
                 info = AI.StatusInfo(AI.NOT_LOGGED_IN, str(e))
             self._status[key] = info
             self._post(self._show_status, key, info)
+            if info.status != AI.NOT_INSTALLED:
+                try:
+                    self._web_cap[key] = AI.get_provider(key).web_capability()
+                except Exception as e:
+                    self._web_cap[key] = (False, str(e))
+            self._post(self._update_web_note)
         threading.Thread(target=_work, daemon=True).start()
 
     def _relogin(self):
@@ -835,19 +889,16 @@ class AIInterpretPanel(tk.Frame, _UIDispatch):
         model = self.model_var.get().strip()
         mode = self.mode_var.get() if self.mode_var.get() in AI.MODES else 'full'
         question = self.q_text.get('1.0', tk.END).strip()
+        want_web = self._web_effective(key)
         settings = AI.update_settings(lambda s: s.__setitem__(
             'last_used', {'provider': key, 'model': model, 'mode': mode}))
-        timeout = int(settings.get('timeout_sec') or AI.DEFAULT_TIMEOUT)
-
-        from report_formatter import build_ai_report
-        try:
-            report_md = build_ai_report(self.result, self.verdict)
-        except Exception as e:
-            self._set_output(f"無法組成報告內容：{e}", err=True)
-            return
-        prompt = AI.build_prompt(report_md, mode, question, self.analysis_date, self.is_historical)
-
         provider = AI.get_provider(key)
+        result, verdict, symbol = self.result, self.verdict, self.symbol
+        a_date, is_hist = self.analysis_date, self.is_historical
+        try:
+            db_path = self._get_db().db_name
+        except Exception:
+            db_path = None
         cancel = AI.CancelToken()
         self._cancel = cancel
         self._busy = True
@@ -857,26 +908,65 @@ class AIInterpretPanel(tk.Frame, _UIDispatch):
         self._t0 = time.monotonic()
         self._tick()
         meta_ctx = {'provider': key, 'model': model, 'mode': mode, 'question': question}
+        self.run_lbl.config(text="整理區間變化中…")
 
         ensure_install = lambda p: self._blocking_dialog(lambda done: self._open_install(p, done), cancel)
         ensure_login = lambda p, reason: self._blocking_dialog(lambda done: self._open_login(p, reason, done),
                                                                cancel)
 
         def _work():
+            from report_formatter import build_ai_report, build_history_context
+            # 區間變化（程式計算）＋上次看法；失敗不擋判讀，只少帶這兩塊
+            try:
+                history = build_history_context(symbol, a_date, db_path=db_path)
+            except Exception as e:
+                print(f"[AI] 區間變化計算失敗：{e}")
+                history = None
+            try:
+                report_md = build_ai_report(result, verdict, history=history)
+            except Exception as e:
+                self._post(self._on_error, AI.AIError(AI.ERR_OTHER, f"無法組成報告內容：{e}"), meta_ctx)
+                return
+            web, web_note = want_web, ''
+            if web:
+                ok, why = provider.web_capability()
+                if not ok:
+                    web, web_note = False, why
+            theme = ((verdict.get('evidence') or {}).get('theme') or {}).get('theme_name') or ''
+            web_scope = {'symbol': symbol, 'name': verdict.get('name') or result.get('name') or '',
+                         'theme': theme, 'start': (history or {}).get('start_date'), 'end': a_date}
+            prompt = AI.build_prompt(report_md, mode, question, a_date, is_hist, web=web,
+                                     web_scope=web_scope, has_history=bool(history))
+            timeout = int((settings.get('web_timeout_sec') or AI.WEB_TIMEOUT) if web
+                          else (settings.get('timeout_sec') or AI.DEFAULT_TIMEOUT))
+            meta_ctx.update({'web': web, 'web_note': web_note,
+                             'gap': (history or {}).get('gap_trading_days'),
+                             'branch': (history or {}).get('branch'),
+                             'included_previous': bool((history or {}).get('included_previous'))})
             try:
                 res = AI.run_interpretation(provider, prompt, model, timeout, cancel,
-                                            ensure_install=ensure_install, ensure_login=ensure_login)
+                                            ensure_install=ensure_install, ensure_login=ensure_login,
+                                            web=web)
             except AI.AIError as e:
                 self._post(self._on_error, e, meta_ctx)
                 return
             except Exception as e:
                 self._post(self._on_error, AI.AIError(AI.ERR_OTHER, f"未預期錯誤：{e}"), meta_ctx)
                 return
+            meta_ctx['web'] = res.web_used
+            if res.web_note:
+                meta_ctx['web_note'] = res.web_note
+            body, sources = AI.finalize_response(res.text, res.web_used, meta_ctx['gap'],
+                                                 fresh=meta_ctx['branch'] == 'fresh')
+            res.text = body
+            meta_ctx['sources'] = sources
             saved = None
             try:
                 self._get_db().save_ai_interpretation(
-                    self.symbol, self.analysis_date, key, model, mode, question,
-                    res.prompt_chars, res.text, round(res.elapsed, 2))
+                    symbol, a_date, key, model, mode, question,
+                    res.prompt_chars, res.text, round(res.elapsed, 2),
+                    web_enabled=res.web_used, sources=sources,
+                    gap_trading_days=meta_ctx['gap'], included_previous=meta_ctx['included_previous'])
                 saved = True
             except Exception as e:
                 print(f"[AI] 判讀結果存檔失敗：{e}")
@@ -898,18 +988,31 @@ class AIInterpretPanel(tk.Frame, _UIDispatch):
         self.prov_cb.state(['!disabled'])
         self.prov_cb.state(['readonly'])
 
-    def _meta_text(self, provider, model, mode, elapsed, ts):
+    def _meta_text(self, provider, model, mode, elapsed, ts, web=None, gap=None, included_previous=None):
+        extra = ""
+        if web is not None:
+            extra += "　網路查詢：" + ("有" if web else "無")
+        if gap is not None:
+            extra += f"　距上次 {gap} 交易日"
+        elif included_previous is not None:
+            extra += "　首次／重新判讀"
+        if included_previous:
+            extra += "（含上次看法）"
         return (f"來源：{AI.PROVIDER_LABELS.get(provider, provider)}　模型：{model or '（CLI 預設）'}　"
                 f"模式：{AI.MODE_LABELS.get(mode, mode)}　耗時：{elapsed:.1f} 秒　時間：{ts}"
-                + (f"　分析日期：{self.analysis_date}" if self.is_historical else ""))
+                + (f"　分析日期：{self.analysis_date}" if self.is_historical else "") + extra)
 
     def _on_success(self, res, ctx, saved):
         self._end_busy()
         ts = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
         self.run_lbl.config(text="完成" + ("" if saved else "（存檔失敗）"),
                             fg=self.c['TEXT_SECONDARY'] if saved else _ERR_COLOR)
-        self._set_output(res.text, meta=self._meta_text(ctx['provider'], ctx['model'], ctx['mode'],
-                                                        res.elapsed, ts))
+        meta = self._meta_text(ctx['provider'], ctx['model'], ctx['mode'], res.elapsed, ts,
+                               web=ctx.get('web'), gap=ctx.get('gap'),
+                               included_previous=ctx.get('included_previous'))
+        if ctx.get('web_note'):
+            meta += f"\n網路查詢未啟用：{ctx['web_note']}"
+        self._set_output(res.text, meta=meta, sources=ctx.get('sources'))
         self._status[ctx['provider']] = AI.StatusInfo(AI.READY)
         self._show_status(ctx['provider'], self._status[ctx['provider']])
         self._load_history()
@@ -969,10 +1072,19 @@ class AIInterpretPanel(tk.Frame, _UIDispatch):
             return
         r = self._history[i]
         meta = self._meta_text(r.get('provider'), r.get('model'), r.get('mode'),
-                               float(r.get('elapsed_sec') or 0), r.get('created_at', ''))
+                               float(r.get('elapsed_sec') or 0), r.get('created_at', ''),
+                               web=bool(r.get('web_enabled')) if r.get('web_enabled') is not None else None,
+                               gap=r.get('gap_trading_days'),
+                               included_previous=bool(r.get('included_previous'))
+                               if r.get('included_previous') is not None else None)
         q = (r.get('question') or '').strip()
         text = (f"補充問題：{q}\n\n" if q else "") + (r.get('response') or '')
-        self._set_output(text, meta="[歷史] " + meta)
+        try:
+            import json as _json
+            sources = _json.loads(r.get('sources') or '[]')
+        except Exception:
+            sources = []
+        self._set_output(text, meta="[歷史] " + meta, sources=sources)
 
     # ── 關閉 ──
     def shutdown(self):

@@ -389,11 +389,29 @@ def _ai_days(d):
     return f"連{abs(int(d))}日{'買' if d > 0 else '賣'}超"
 
 
-def build_ai_report(analysis_result: dict, verdict: dict | None = None) -> str:
+def build_ai_report(analysis_result: dict, verdict: dict | None = None,
+                    history: dict | None = None) -> str:
     """
-    AI 判讀用的精簡 Markdown。一律從 build_verdict 的結果取值（單一真相源），
-    不重算任何分數；空值欄位省略；總長控制在約 4,000 字內。
+    AI 判讀用的精簡 Markdown，三個區塊以標題分開：
+      【本次報告】          一律從 build_verdict 取值（單一真相源），不重算任何分數
+      【區間變化（程式計算）】 build_history_context()['period']，由程式計算
+      【上次看法（日期）】    依間隔決定帶入內容（見 build_history_context）
+    history=None 時只輸出【本次報告】。
     """
+    parts = ["# 【本次報告】\n\n" + _build_current_report_md(analysis_result, verdict)]
+    if history:
+        pmd = format_period_change_md(history.get('period') or {})
+        if pmd:
+            parts.append("# 【區間變化（程式計算）】\n\n" + pmd)
+        prev_md = format_previous_md(history)
+        if prev_md:
+            prev = history.get('previous') or {}
+            parts.append(f"# 【上次看法（{prev.get('date', '日期不明')}）】\n\n" + prev_md)
+    return "\n\n".join(parts)
+
+
+def _build_current_report_md(analysis_result: dict, verdict: dict | None = None) -> str:
+    """【本次報告】本體：從 build_verdict 取值，空值省略，約 4,000 字內。"""
     result = analysis_result or {}
     v = verdict if verdict is not None else build_verdict(result)
     sec = []
@@ -401,14 +419,14 @@ def build_ai_report(analysis_result: dict, verdict: dict | None = None) -> str:
     def _add(title, lines):
         lines = [ln for ln in lines if ln]
         if lines:
-            sec.append(f"## {title}\n" + "\n".join(lines))
+            sec.append(f"### {title}\n" + "\n".join(lines))
 
     # 基本
     name = v.get('name') or v.get('symbol') or ''
     sym = v.get('symbol') or ''
     is_hist = bool(result.get('is_historical'))
     a_date = (result.get('analysis_date') if is_hist else None) or v.get('data_date') or ''
-    head = [f"# {sym} {name}".rstrip()]
+    head = [f"## {sym} {name}".rstrip()]
     head.append(f"- 分析日期：{a_date}" + ("（歷史回溯分析）" if is_hist else "") if a_date else None)
     cp = _ai_fmt(result.get('current_price'))
     head.append(f"- 現價：{cp}" if cp else None)
@@ -553,3 +571,497 @@ def build_ai_report(analysis_result: dict, verdict: dict | None = None) -> str:
     if len(text) > _AI_REPORT_MAX_CHARS:
         text = text[:_AI_REPORT_MAX_CHARS - 20].rstrip() + "\n…（以下截斷）"
     return text
+
+
+# ════════════════════════════════════════════════════════════════════════
+# 第八節：區間變化摘要（由程式計算，不交給 AI 推算）＋ 上次看法
+#
+# 資料來源：chip_daily / revenue_monthly / trading_calendar（資料庫連續資料）、
+# 個股與加權指數日 K（DataSourceManager／yfinance；資料庫未存價格）。
+# 與「有沒有分析過這檔」無關。缺漏一律明確標示「某段期間無資料」，不補值。
+# 純顯示：結果只送給 AI 判讀與存檔，不回接任何決策引擎。
+# ════════════════════════════════════════════════════════════════════════
+import datetime as _dt
+import json
+import os as _os
+import re as _re
+import sqlite3 as _sqlite3
+
+FRESH_LOOKBACK_DAYS = 60        # 從未分析或間隔 > 60 交易日：從 60 個交易日前起算
+GAP_RECENT_MAX = 20             # ≤ 20：帶評級、總分、結論
+GAP_MID_MAX = 60                # 21～60：只帶結論並註明參考價值有限
+VOLUME_SPIKE_MULT = 2.0         # 爆量：量 > 20 日均量 2 倍
+_MAX_EVENTS = 10
+
+
+def _default_db_path():
+    return _os.path.join(_os.path.dirname(_os.path.abspath(__file__)), 'watchlist_v4.db')
+
+
+def _d(x):
+    """→ 'YYYY-MM-DD'（接受 date / datetime / 'YYYY-MM-DD HH:MM:SS'）。"""
+    if x is None:
+        return None
+    if isinstance(x, (_dt.date, _dt.datetime)):
+        return x.strftime('%Y-%m-%d')
+    return str(x)[:10]
+
+
+def _trading_days(conn, upto):
+    rows = conn.execute("SELECT date FROM trading_calendar WHERE date <= ? ORDER BY date", (upto,)).fetchall()
+    return [r[0] for r in rows]
+
+
+def _segments(missing_dates, all_dates):
+    """把缺漏日依交易日曆的連續性合併成區段字串。"""
+    if not missing_dates:
+        return []
+    idx = {d: i for i, d in enumerate(all_dates)}
+    ms = sorted(missing_dates, key=lambda d: idx.get(d, 0))
+    segs, start, prev = [], ms[0], ms[0]
+    for d in ms[1:]:
+        if idx.get(d, -9) == idx.get(prev, -9) + 1:
+            prev = d
+            continue
+        segs.append((start, prev))
+        start = prev = d
+    segs.append((start, prev))
+    out = []
+    for a, b in segs:
+        n = idx.get(b, 0) - idx.get(a, 0) + 1
+        out.append(f"{a}" if a == b else f"{a}～{b}（{n} 個交易日）")
+    return out
+
+
+def _longest_streak(series, sign):
+    """series=[(date, value_or_None)]（交易日序）；缺漏日中斷連續。回傳最長連買/連賣段。"""
+    best = {'days': 0, 'start': None, 'end': None, 'total': 0}
+    cur = {'days': 0, 'start': None, 'end': None, 'total': 0}
+    for d, v in series:
+        if v is not None and ((v > 0) if sign > 0 else (v < 0)):
+            if cur['days'] == 0:
+                cur = {'days': 0, 'start': d, 'end': d, 'total': 0}
+            cur['days'] += 1
+            cur['end'] = d
+            cur['total'] += v
+            if cur['days'] > best['days']:
+                best = dict(cur)
+        else:
+            cur = {'days': 0, 'start': None, 'end': None, 'total': 0}
+    return best if best['days'] else None
+
+
+def _default_price_getter(symbol, start, end):
+    from data_fetcher import DataSourceManager
+    return DataSourceManager.get_history(symbol, '台股', start_date=start, end_date=end)
+
+
+def _default_index_getter(start, end):
+    import yfinance as yf
+    return yf.Ticker('^TWII').history(start=start, end=end)
+
+
+def _default_dividend_getter(symbol, start, end):
+    """回傳 [(date, 金額), ...]；取不到資料丟例外（上層標示無資料）。"""
+    import yfinance as yf
+    last_err = None
+    for suf in ('.TW', '.TWO'):
+        try:
+            s = yf.Ticker(f"{symbol}{suf}").dividends
+            if s is None:
+                continue
+            out = []
+            for ts, amt in s.items():
+                d = _d(ts)
+                if start < d <= end:
+                    out.append((d, float(amt)))
+            # 有歷史資料（即使區間內為空）就代表查到了
+            if len(s) > 0:
+                return out
+        except Exception as e:
+            last_err = e
+    if last_err:
+        raise last_err
+    return []
+
+
+def _norm_ohlcv(df):
+    """DataFrame → {date: (open, high, low, close, volume_lots)}。"""
+    out = {}
+    if df is None or getattr(df, 'empty', True):
+        return out
+    for ts, row in df.iterrows():
+        try:
+            vals = (float(row['Open']), float(row['High']), float(row['Low']), float(row['Close']))
+            vol = float(row.get('Volume', 0) or 0)
+        except Exception:
+            continue
+        # 缺值（例如盤中未完成的當日列為 NaN）一律視為無資料，不補值
+        if any(v != v or v <= 0 for v in vals):
+            continue
+        out[_d(ts)] = (*vals, (vol if vol == vol else 0.0) / 1000.0)
+    return out
+
+
+def _period_bounds(cal, last_date, today):
+    """回傳 (start_date, gap_trading_days, window_days, fresh)。"""
+    gap = None
+    if last_date:
+        gap = sum(1 for d in cal if last_date < d <= today)
+    fresh = gap is None or gap > GAP_MID_MAX
+    if fresh:
+        upto = [d for d in cal if d <= today]
+        start = upto[-(FRESH_LOOKBACK_DAYS + 1)] if len(upto) > FRESH_LOOKBACK_DAYS else (upto[0] if upto else today)
+    else:
+        start = max([d for d in cal if d <= last_date] or [last_date])
+    window = [d for d in cal if start < d <= today]
+    return start, gap, window, fresh
+
+
+def build_period_change(symbol: str, last_date, today, *, db_path: str | None = None,
+                        price_getter=None, index_getter=None, dividend_getter=None) -> dict:
+    """
+    區間變化摘要。last_date=None（從未分析）或間隔 > 60 交易日 → 從 60 個交易日前起算。
+    所有數字由程式計算；缺漏只標示，不補值。
+    """
+    symbol = str(symbol)
+    today = _d(today) or _dt.date.today().isoformat()
+    last_date = _d(last_date)
+    price_getter = price_getter or _default_price_getter
+    index_getter = index_getter or _default_index_getter
+    dividend_getter = dividend_getter or _default_dividend_getter
+    missing = []
+
+    conn = _sqlite3.connect(db_path or _default_db_path())
+    try:
+        cal = _trading_days(conn, today)
+        if not cal:
+            return {'available': False, 'symbol': symbol, 'end_date': today,
+                    'missing': ['交易日曆無資料，無法計算區間變化']}
+        start, gap, window, fresh = _period_bounds(cal, last_date, today)
+        out = {'available': True, 'symbol': symbol, 'start_date': start, 'end_date': today,
+               'last_date': last_date, 'gap_trading_days': gap, 'window_trading_days': len(window),
+               'fresh': fresh}
+
+        # ── 籌碼（chip_daily，單位：張）──
+        rows = {}
+        if window:
+            q = ",".join("?" * len(window))
+            for r in conn.execute(f"SELECT date, foreign_net, trust_net, dealer_net FROM chip_daily "
+                                  f"WHERE symbol=? AND date IN ({q})", [symbol, *window]):
+                rows[r[0]] = r
+        chip_missing = [d for d in window if d not in rows or rows[d][1] is None]
+        chip = {}
+        for i, key in ((1, 'foreign'), (2, 'trust'), (3, 'dealer')):
+            ser = [(d, (rows[d][i] if d in rows else None)) for d in window]
+            vals = [v for _, v in ser if v is not None]
+            chip[key] = {
+                'sum': int(sum(vals)) if vals else None,
+                'days_with_data': len(vals),
+                'longest_buy': _longest_streak(ser, +1),
+                'longest_sell': _longest_streak(ser, -1),
+            }
+        out['chip'] = chip
+        if chip_missing:
+            missing.append("籌碼無資料：" + "、".join(_segments(chip_missing, cal)))
+
+        # ── 月營收（revenue_monthly）：期間內公布者（M 月營收約於 M+1 月 10 日前公布）──
+        rev_rows = dict(conn.execute("SELECT revenue_month, revenue FROM revenue_monthly WHERE symbol=?",
+                                     (symbol,)).fetchall())
+    finally:
+        conn.close()
+
+    def _pub_date(ym):
+        y, m = int(ym[:4]), int(ym[5:7])
+        y2, m2 = (y + 1, 1) if m == 12 else (y, m + 1)
+        return f"{y2:04d}-{m2:02d}-10"
+
+    def _prev_month(ym, k=1):
+        y, m = int(ym[:4]), int(ym[5:7]) - k
+        while m <= 0:
+            y, m = y - 1, m + 12
+        return f"{y:04d}-{m:02d}"
+
+    # 期間內「應公布」的月份
+    expect = []
+    y, m = int(start[:4]), int(start[5:7])
+    for _ in range(36):
+        ym = f"{y:04d}-{m:02d}"
+        pd_ = _pub_date(ym)
+        if pd_ > today:
+            break
+        if pd_ > start:
+            expect.append(ym)
+        y, m = (y + 1, 1) if m == 12 else (y, m + 1)
+    # 往前補一個月：起點前一個月的營收也可能落在期間內公布
+    pm = _prev_month(start[:7])
+    if start < _pub_date(pm) <= today and pm not in expect:
+        expect.insert(0, pm)
+    revs = []
+    for ym in expect:
+        rv = rev_rows.get(ym)
+        if rv is None:
+            missing.append(f"{ym} 月營收無資料")
+            continue
+        ly, pv = rev_rows.get(_prev_month(ym, 12)), rev_rows.get(_prev_month(ym, 1))
+        revs.append({'month': ym, 'revenue': rv,
+                     'yoy_pct': round((rv / ly - 1) * 100, 1) if ly else None,
+                     'mom_pct': round((rv / pv - 1) * 100, 1) if pv else None})
+    out['revenue'] = revs
+
+    # ── 價格：區間漲跌、最大回檔、跳空、爆量 ──
+    fetch_from = (_dt.date.fromisoformat(start) - _dt.timedelta(days=45)).isoformat()
+    fetch_to = (_dt.date.fromisoformat(today) + _dt.timedelta(days=1)).isoformat()
+    price = {'available': False}
+    events = {'gaps': [], 'volume_spikes': [], 'dividends': None}
+    try:
+        px = _norm_ohlcv(price_getter(symbol, fetch_from, fetch_to))
+    except Exception as e:
+        px = {}
+        missing.append(f"個股價格取得失敗（{type(e).__name__}）")
+    if px:
+        dates = sorted(px)
+        base = [d for d in dates if d <= start]
+        inwin = [d for d in dates if start < d <= today]
+        px_missing = [d for d in window if d not in px]
+        if px_missing:
+            missing.append("價格無資料：" + "、".join(_segments(px_missing, cal)))
+        if base and inwin:
+            c0, c1 = px[base[-1]][3], px[inwin[-1]][3]
+            peak, mdd, mdd_peak, mdd_trough = c0, 0.0, None, None
+            peak_d = base[-1]
+            for d in inwin:
+                c = px[d][3]
+                if c > peak:
+                    peak, peak_d = c, d
+                dd = (c / peak - 1) * 100
+                if dd < mdd:
+                    mdd, mdd_peak, mdd_trough = dd, peak_d, d
+            price = {'available': True, 'base_date': base[-1], 'base_close': round(c0, 2),
+                     'end_date': inwin[-1], 'end_close': round(c1, 2),
+                     'return_pct': round((c1 / c0 - 1) * 100, 2),
+                     'max_drawdown_pct': round(mdd, 2),
+                     'max_drawdown_from': mdd_peak, 'max_drawdown_to': mdd_trough}
+            # 跳空缺口（開盤 > 前日高 / < 前日低）
+            for i, d in enumerate(dates):
+                if not (start < d <= today) or i == 0:
+                    continue
+                o, h, l, c, v = px[d]
+                ph, pl = px[dates[i - 1]][1], px[dates[i - 1]][2]
+                if o > ph:
+                    events['gaps'].append({'date': d, 'type': '向上跳空', 'pct': round((o / ph - 1) * 100, 2)})
+                elif o < pl:
+                    events['gaps'].append({'date': d, 'type': '向下跳空', 'pct': round((o / pl - 1) * 100, 2)})
+                # 爆量：量 > 前 20 日均量 × 2
+                prev = [px[x][4] for x in dates[max(0, i - 20):i]]
+                if len(prev) >= 20:
+                    avg = sum(prev) / len(prev)
+                    if avg > 0 and v > VOLUME_SPIKE_MULT * avg:
+                        events['volume_spikes'].append({'date': d, 'volume_lots': int(v),
+                                                        'ratio': round(v / avg, 1)})
+            events['gaps'] = sorted(events['gaps'], key=lambda g: -abs(g['pct']))[:_MAX_EVENTS]
+            events['volume_spikes'] = sorted(events['volume_spikes'], key=lambda g: -g['ratio'])[:_MAX_EVENTS]
+        else:
+            missing.append(f"{start}～{today} 價格無資料")
+    elif not any('價格' in m for m in missing):
+        missing.append(f"{start}～{today} 價格無資料")
+    # 相對大盤
+    if price.get('available'):
+        try:
+            ix = _norm_ohlcv(index_getter(fetch_from, fetch_to))
+            ib = [d for d in sorted(ix) if d <= price['base_date']]
+            ie = [d for d in sorted(ix) if d <= price['end_date']]
+            if ib and ie and ie[-1] > ib[-1]:
+                ir = (ix[ie[-1]][3] / ix[ib[-1]][3] - 1) * 100
+                price['index_return_pct'] = round(ir, 2)
+                price['relative_pct'] = round(price['return_pct'] - ir, 2)
+            else:
+                missing.append("加權指數同區間無資料，無法計算相對強弱")
+        except Exception as e:
+            missing.append(f"加權指數取得失敗（{type(e).__name__}），無法計算相對強弱")
+    out['price'] = price
+    # 除權息
+    try:
+        events['dividends'] = [{'date': d, 'amount': a} for d, a in (dividend_getter(symbol, start, today) or [])]
+    except Exception as e:
+        events['dividends'] = None
+        missing.append(f"除權息資料無法取得（{type(e).__name__}）")
+    out['events'] = events
+    out['missing'] = missing
+    return out
+
+
+# ── 上次看法 ───────────────────────────────────────────────────────────
+def extract_one_line_conclusion(text: str) -> str:
+    """從 AI 判讀文字取出「一句話結論」；找不到就取第一個有內容的行。"""
+    if not text:
+        return ''
+    lines = [ln.strip() for ln in str(text).splitlines()]
+    for i, ln in enumerate(lines):
+        if '一句話結論' in ln:
+            after = _re.split(r'一句話結論[\s*#：:）)\]】]*', ln, maxsplit=1)
+            tail = after[1].strip(' *：:') if len(after) > 1 else ''
+            if tail:
+                return tail[:200]
+            for nxt in lines[i + 1:]:
+                if nxt and not nxt.startswith('#'):
+                    return _re.sub(r'^[-*>\d.\s]+', '', nxt).strip('* ')[:200]
+    for ln in lines:
+        if ln and not ln.startswith('#') and not ln.startswith('【'):
+            return _re.sub(r'^[-*>\d.\s]+', '', ln).strip('* ')[:200]
+    return ''
+
+
+def get_previous_view(symbol: str, before_date, db_path: str | None = None) -> dict | None:
+    """
+    最近一次（早於 before_date 當天）的看法：analysis_history 的評級／總分，
+    ai_interpretations 的一句話結論。都取不到回 None。
+    """
+    before = _d(before_date) or _dt.date.today().isoformat()
+    conn = _sqlite3.connect(db_path or _default_db_path())
+    try:
+        h = conn.execute("SELECT analysis_date, recommendation, analysis_data FROM analysis_history "
+                         "WHERE symbol=? AND substr(analysis_date,1,10) < ? "
+                         "ORDER BY analysis_date DESC, id DESC LIMIT 1", (str(symbol), before)).fetchone()
+        try:
+            a = conn.execute("SELECT analysis_date, created_at, response, provider, model FROM ai_interpretations "
+                             "WHERE symbol=? AND substr(COALESCE(analysis_date, created_at),1,10) < ? "
+                             "ORDER BY COALESCE(analysis_date, created_at) DESC, id DESC LIMIT 1",
+                             (str(symbol), before)).fetchone()
+        except _sqlite3.OperationalError:
+            a = None
+    finally:
+        conn.close()
+    if not h and not a:
+        return None
+    view = {'grade': None, 'score': None, 'conclusion': None, 'date': None,
+            'grade_date': None, 'ai_date': None, 'ai_source': None}
+    if h:
+        view['grade_date'] = _d(h[0])
+        try:
+            data = json.loads(h[2]) if h[2] else {}
+        except Exception:
+            data = {}
+        dm = (data.get('decision_matrix') or {}) if isinstance(data, dict) else {}
+        view['grade'] = dm.get('scenario')
+        view['score'] = _num(dm.get('score'))
+        if not view['grade'] and h[1] and '|' in str(h[1]):
+            parts = str(h[1]).split('|')
+            view['grade'] = parts[4].strip() if len(parts) > 4 else None
+    if a:
+        view['ai_date'] = _d(a[0] or a[1])
+        view['conclusion'] = extract_one_line_conclusion(a[2]) or None
+        view['ai_source'] = f"{a[3]}/{a[4]}" if a[3] else None
+    view['date'] = max(d for d in (view['grade_date'], view['ai_date']) if d)
+    if not view['grade'] and view['score'] is None and not view['conclusion']:
+        return None
+    return view
+
+
+def build_history_context(symbol: str, today, *, db_path: str | None = None, **getters) -> dict:
+    """
+    依間隔決定要帶入給 AI 的內容（8-1 第 3 點）：
+      ≤ 20 交易日：區間摘要 + 上次看法（評級、總分、結論）
+      21～60：區間摘要 + 上次看法（只給結論）+ 參考價值有限註記
+      > 60 或從未分析：區間摘要（從 60 個交易日前起算），不帶上次看法
+    """
+    today = _d(today) or _dt.date.today().isoformat()
+    prev = get_previous_view(symbol, today, db_path=db_path)
+    last_date = prev['date'] if prev else None
+    period = build_period_change(symbol, last_date, today, db_path=db_path, **getters)
+    gap = period.get('gap_trading_days')
+    if prev is None or gap is None or gap > GAP_MID_MAX:
+        branch, shown = 'fresh', None
+    elif gap <= GAP_RECENT_MAX:
+        branch = 'recent'
+        shown = {k: prev.get(k) for k in ('date', 'grade', 'score', 'conclusion')}
+    else:
+        branch = 'mid'
+        shown = {'date': prev.get('date'), 'conclusion': prev.get('conclusion')}
+        if not shown['conclusion']:
+            shown = None
+    return {'symbol': str(symbol), 'today': today, 'branch': branch, 'gap_trading_days': gap,
+            'previous': shown, 'included_previous': shown is not None,
+            'start_date': period.get('start_date'), 'period': period}
+
+
+def _fmt_lots(x):
+    return '—' if x is None else f"{int(x):+,} 張"
+
+
+def format_period_change_md(p: dict) -> str:
+    if not p:
+        return ''
+    if not p.get('available'):
+        return "\n".join(f"- {m}" for m in (p.get('missing') or ['區間變化無法計算']))
+    L = []
+    gap = p.get('gap_trading_days')
+    head = f"- 區間：{p.get('start_date')} → {p.get('end_date')}（{p.get('window_trading_days')} 個交易日）"
+    if gap is None:
+        head += "；從未分析過，自 60 個交易日前起算"
+    elif p.get('fresh'):
+        head += f"；距上次分析 {gap} 個交易日（> 60），改自 60 個交易日前起算"
+    else:
+        head += f"；距上次分析 {gap} 個交易日"
+    L.append(head)
+    pr = p.get('price') or {}
+    if pr.get('available'):
+        s = f"- 區間漲跌幅：{pr['return_pct']:+.2f}%（{pr['base_close']} → {pr['end_close']}）"
+        if pr.get('index_return_pct') is not None:
+            s += f"；加權指數 {pr['index_return_pct']:+.2f}%，相對大盤 {pr['relative_pct']:+.2f} 個百分點"
+        L.append(s)
+        if pr.get('max_drawdown_to'):
+            L.append(f"- 最大回檔：{pr['max_drawdown_pct']:.2f}%（{pr['max_drawdown_from']} 高點 → "
+                     f"{pr['max_drawdown_to']}）")
+        else:
+            L.append("- 最大回檔：0%（區間內未自高點回落）")
+    ch = p.get('chip') or {}
+    names = {'foreign': '外資', 'trust': '投信', 'dealer': '自營商'}
+    for k, nm in names.items():
+        c = ch.get(k) or {}
+        if c.get('sum') is None:
+            continue
+        s = f"- {nm}區間累計：{_fmt_lots(c['sum'])}"
+        lb, ls = c.get('longest_buy'), c.get('longest_sell')
+        def _span(x):
+            return x['start'] if x['start'] == x['end'] else f"{x['start']}～{x['end']}"
+        if lb:
+            s += f"；最長連買 {lb['days']} 日（{_span(lb)}，{_fmt_lots(lb['total'])}）"
+        if ls:
+            s += f"；最長連賣 {ls['days']} 日（{_span(ls)}，{_fmt_lots(ls['total'])}）"
+        L.append(s)
+    for r in p.get('revenue') or []:
+        yoy = '—' if r.get('yoy_pct') is None else f"{r['yoy_pct']:+.1f}%"
+        mom = '—' if r.get('mom_pct') is None else f"{r['mom_pct']:+.1f}%"
+        L.append(f"- 月營收 {r['month']}：YoY {yoy}、MoM {mom}")
+    if not p.get('revenue'):
+        L.append("- 月營收：期間內無公布資料")
+    ev = p.get('events') or {}
+    if ev.get('dividends'):
+        L.append("- 除權息：" + "、".join(f"{x['date']}（{x['amount']:.2f} 元）" for x in ev['dividends']))
+    elif ev.get('dividends') == []:
+        L.append("- 除權息：期間內無")
+    if ev.get('gaps'):
+        L.append("- 跳空缺口：" + "、".join(f"{g['date']} {g['type']} {g['pct']:+.2f}%" for g in ev['gaps']))
+    if ev.get('volume_spikes'):
+        L.append("- 爆量日（> 20 日均量 2 倍）：" + "、".join(
+            f"{v['date']}（{v['volume_lots']:,} 張，{v['ratio']} 倍）" for v in ev['volume_spikes']))
+    for m in p.get('missing') or []:
+        L.append(f"- 資料缺漏：{m}")
+    return "\n".join(L)
+
+
+def format_previous_md(history: dict) -> str:
+    prev = (history or {}).get('previous')
+    if not prev:
+        return ''
+    L = []
+    if history.get('branch') == 'mid':
+        L.append(f"- 註：此為 {history.get('gap_trading_days')} 個交易日前的看法，參考價值有限")
+    if prev.get('grade'):
+        L.append(f"- 評級：{prev['grade']}")
+    if prev.get('score') is not None:
+        L.append(f"- 總分：{prev['score']:.0f}")
+    if prev.get('conclusion'):
+        L.append(f"- AI 判讀結論：{prev['conclusion']}")
+    return "\n".join(L)

@@ -187,22 +187,39 @@ class WatchlistDatabase:
         ''')
         cursor.execute('CREATE INDEX IF NOT EXISTS idx_ai_interp_symbol '
                        'ON ai_interpretations(symbol, created_at)')
+        # 第八節：網路查詢與區間比較欄位（舊資料保留，新欄位預設 NULL/0）
+        cursor.execute("PRAGMA table_info(ai_interpretations)")
+        _ai_cols = {row[1] for row in cursor.fetchall()}
+        for _c, _def in (('web_enabled', 'INTEGER DEFAULT 0'), ('sources', 'TEXT'),
+                         ('gap_trading_days', 'INTEGER'), ('included_previous', 'INTEGER DEFAULT 0')):
+            if _c not in _ai_cols:
+                try:
+                    cursor.execute(f"ALTER TABLE ai_interpretations ADD COLUMN {_c} {_def}")
+                except sqlite3.OperationalError:
+                    pass
 
         conn.commit()
         conn.close()
 
     # ── AI 判讀存檔 ─────────────────────────────────────────────────────
     def save_ai_interpretation(self, symbol, analysis_date, provider, model, mode,
-                               question, prompt_chars, response, elapsed_sec):
+                               question, prompt_chars, response, elapsed_sec,
+                               web_enabled=False, sources=None, gap_trading_days=None,
+                               included_previous=False):
         conn = sqlite3.connect(self.db_name)
         try:
             cur = conn.execute(
                 'INSERT INTO ai_interpretations (symbol, analysis_date, provider, model, mode, '
-                'question, prompt_chars, response, elapsed_sec, created_at) '
-                'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+                'question, prompt_chars, response, elapsed_sec, created_at, '
+                'web_enabled, sources, gap_trading_days, included_previous) '
+                'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
                 (symbol, analysis_date, provider, model, mode, question or '', int(prompt_chars or 0),
                  response, float(elapsed_sec or 0),
-                 datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")))
+                 datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+                 1 if web_enabled else 0,
+                 json.dumps(sources or [], ensure_ascii=False),
+                 gap_trading_days if gap_trading_days is None else int(gap_trading_days),
+                 1 if included_previous else 0))
             conn.commit()
             return cur.lastrowid
         finally:
