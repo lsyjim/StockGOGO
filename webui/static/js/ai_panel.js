@@ -76,7 +76,8 @@ export function createAIPanel(root, { variant = 'full' } = {}) {
     const r = S.history[Number(histSel.value)];
     if (r) showResult({ text: r.response, sources: r.sources, conclusion: r.conclusion,
       meta: { provider_label: r.provider_label, model: r.model, mode_label: r.mode_label, elapsed: r.elapsed,
-              created_at: r.created_at, web: r.web, gap: r.gap, question: r.question } }, true);
+              created_at: r.created_at, web: r.web, gap: r.gap, question: r.question,
+              outdated: r.outdated, snapshot_version: r.snapshot_version } }, true);
   };
 
   function renderProviders(cfg) {
@@ -139,6 +140,10 @@ export function createAIPanel(root, { variant = 'full' } = {}) {
       h('span', {}, `${fromHistory ? '[歷史] ' : ''}${m.provider_label || ''} · ${m.model || 'CLI 預設'} · ${m.mode_label || ''}` +
         (m.elapsed != null ? ` · ${Math.round(m.elapsed)} 秒` : '') + (m.web != null ? ` · 網路查詢${m.web ? '有' : '無'}` : '')),
       h('span', {}, (m.created_at || '').slice(5, 16).replace('-', '/'))));
+    if (fromHistory && m.outdated) out.append(h('div', { class: 'chip warn', style: { alignSelf: 'flex-start' },
+      title: m.snapshot_version ? `判讀時使用快照 v${m.snapshot_version}，之後報告已重新產生` : '這筆判讀早於共用報告快照機制' },
+      '根據舊版報告'));
+    else if (!fromHistory && m.snapshot_stamp) out.append(h('div', { class: 'note' }, `依據報告：${m.snapshot_stamp} · v${m.snapshot_version}`));
     const uEl = usageLine(m.usage, m.prompt_chars, fromHistory);
     if (uEl) out.append(uEl);
     if (m.question) out.append(h('div', { class: 'sub' }, h('b', { style: { color: '#5FE6FF' } }, '補充問題　'), m.question));

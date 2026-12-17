@@ -5,6 +5,7 @@ import { priceChart, indicatorChart, syncRange } from './charts.js';
 import { createAIPanel } from './ai_panel.js';
 import { loadWatchlist, loadQuotes, toneClass } from './data.js';
 import { confirmScanAll, isScanning, scanStatus } from './scan.js';
+import { accept, fetchSnapshot, reportNote } from './snapshot.js';
 
 let R = {};               // DOM refs
 let charts = null;
@@ -67,7 +68,7 @@ export function init(root) {
   const ratingCard = h('section', { class: 'cy', style: { display: 'flex', alignItems: 'center', gap: '18px' } }, R.ring,
     h('div', { style: { display: 'flex', flexDirection: 'column', gap: '6px', minWidth: 0, flex: 1 } },
       h('div', { style: { display: 'flex', alignItems: 'center' } }, R.gradeLabel, h('span', { style: { marginLeft: 'auto' } }, R.reportBtn)),
-      R.score, R.tags, R.overall));
+      R.score, R.tags, R.overall, R.stamp = h('div', { class: 'note mono', style: { fontSize: '11px' } })));
 
   R.plan = h('div', { style: { display: 'flex', flexDirection: 'column', gap: '14px' } });
   const planCard = h('section', { class: 'cy', style: { display: 'flex', flexDirection: 'column', gap: '14px' } },
@@ -110,6 +111,11 @@ export function init(root) {
   on('quotes', renderWatchlist);
   on('scan', () => { R.scanBtn.disabled = isScanning(); });
   on('analysis', p => { if (p.symbol === state.symbol) renderAnalysis(p); });
+  // 任何頁面重新分析 → 快照版本更新 → 這裡重抓（舊版本不覆蓋新版本）
+  on('snapshot', async evt => {
+    if (evt.symbol !== state.symbol) return;
+    try { const p = await fetchSnapshot(evt.symbol); if (p && p.symbol === state.symbol) renderAnalysis(p); } catch (e) { /* ignore */ }
+  });
   document.addEventListener('keydown', e => { if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); goto('overview'); R.search.focus(); } });
   R.loaded = null;
 }
@@ -151,9 +157,10 @@ async function loadSymbol() {
   const cachedPayload = state.analyses[sym];
   if (cachedPayload) renderAnalysis(cachedPayload);
   try {
+    // 有今日快照就直接用；沒有才跑一次（來源：個股檢視），結果寫入共用快照
     const p = await runJob('start_quick_analysis', [sym]);
     if (my !== seq) return;
-    state.analyses[sym] = cachedPayload && cachedPayload.kind === 'report' ? cachedPayload : p;
+    accept(p);
     renderAnalysis(state.analyses[sym]);
     ai.setReady(true);
   } catch (e) {
@@ -239,6 +246,9 @@ function renderAnalysis(p) {
     if (a && a.action) R.tags.append(h('span', { class: `soft ${toneClass(a.action)}`, title: a.reason || '' }, `${k} ${a.action}`));
   });
   R.overall.textContent = v.overall_text || '';
+  R.stamp.textContent = reportNote(p.snapshot);
+  R.stamp.style.color = p.snapshot && p.snapshot.stale ? '#FBBF24' : '';
+  if (p.snapshot && p.snapshot.stale) R.stamp.textContent += ' · 舊介面有較新的分析（開完整報告可更新）';
   renderPlan(v, p);
 }
 

@@ -1,7 +1,12 @@
-"""自選清單資料：讀取、分類、新增、移除、族群、忽略清單、CSV。
+"""自選清單資料：讀取、分類、新增、移除、所屬題材、忽略清單、CSV。
 
 分類規則一律交給 main.py 既有函式（_stored_verdict、StockAnalysisApp._verdict_from_text），
 這裡只把資料庫欄位拆成前端需要的欄位。
+
+報告摘要（分數、評級、R、建議）一律透過 snapshot_service.watchlist_summaries 取得：
+有有效快照用快照，沒有或舊介面較新時才用舊介面寫的 watchlist 欄位，並標示來源。
+「所屬題材」來自題材雷達資料表（webui.themes），與自選清單分開存放。
+舊的 watchlist_groups／watchlist_group_members 保留不刪，新介面不再使用。
 """
 
 import csv
@@ -11,7 +16,7 @@ import json
 import os
 import re
 
-from webui import PROJECT_DIR, db_safe, groups
+from webui import PROJECT_DIR, db_safe, snapshot_service, themes
 from webui.analysis import get_db, _main
 
 MAX_STOCKS = 100          # 同舊介面 add_to_watchlist 的上限
@@ -52,6 +57,10 @@ def _classify(m, row, rmap):
     }
 
 
+def watch_symbols():
+    return {r[0] for r in db_safe.query("SELECT symbol FROM watchlist")}
+
+
 def list_rows():
     m = _main()
     db = get_db()
@@ -72,15 +81,29 @@ def list_rows():
             last_hist[sym] = d
     except Exception:
         pass
-    member = groups.membership()
-    out = []
+    try:
+        mem = themes.membership()
+    except Exception:
+        mem = {}
+    legacy = {}
     for r in rows:
         c = _classify(m, r, rmap)
         c.update({k: v for k, v in (extra.get(c['symbol']) or {}).items() if v not in (None, '')})
-        c['last_report'] = last_hist.get(c['symbol']) or ''
-        g = member.get(c['symbol'])
-        c['group_id'] = g['group_id'] if g else None
-        c['group_name'] = g['group_name'] if g else groups.UNGROUPED
+        legacy[c['symbol']] = (r, c)
+    summ = snapshot_service.watchlist_summaries({s: c for s, (r, c) in legacy.items()})
+    out = []
+    for sym, (r, c) in legacy.items():
+        sm = summ.get(sym) or {}
+        if sm.get('from') == 'snapshot':
+            # 用快照的摘要重新分類（同一個 _classify，口徑與舊介面一致）
+            r2 = list(r) + [None] * max(0, 13 - len(r))
+            r2[5] = sm['recommendation']
+            r2[8] = sm['quant_score']
+            c = _classify(m, r2, {sym: sm['r_signal']})
+            c.update({k: v for k, v in (extra.get(sym) or {}).items() if v not in (None, '')})
+        c['report'] = {k: sm.get(k) for k in ('from', 'stamp', 'version', 'generated_at', 'is_today', 'stale', 'source')}
+        c['last_report'] = last_hist.get(sym) or ''
+        c['themes'] = mem.get(sym, [])
         out.append(c)
     return out
 
@@ -134,7 +157,8 @@ def resolve_query(q):
     return None
 
 
-def add_stocks(symbols, group_id=None):
+def add_stocks(symbols):
+    """新增自選股：與舊介面相同的 WatchlistDatabase.add_stock（舊介面也看得到）。"""
     from webui.market import stock_name
     db = get_db()
     added, dup, invalid, full = [], [], [], []
@@ -155,8 +179,6 @@ def add_stocks(symbols, group_id=None):
             count += 1
         else:
             dup.append(s)
-    if group_id and (added or dup):
-        groups.assign(added + dup, group_id)
     return {'added': added, 'duplicate': dup, 'invalid': invalid, 'over_limit': full, 'limit': MAX_STOCKS}
 
 
@@ -166,7 +188,6 @@ def remove_stocks(symbols):
     for s in symbols or []:
         db_safe.with_retry(db.remove_stock, str(s))
         removed.append(str(s))
-    groups.forget(removed)
     return {'removed': removed}
 
 
@@ -207,9 +228,9 @@ def add_to_ignore(symbols):
 def to_csv(rows):
     buf = io.StringIO()
     w = csv.writer(buf)
-    w.writerow(['代號', '名稱', '族群', '產業', '評級', '方向位置分', '建議', '短線', 'R 軌', '上次分析'])
+    w.writerow(['代號', '名稱', '所屬題材', '產業', '評級', '方向位置分', '建議', '短線', 'R 軌', '上次分析'])
     for r in rows:
-        w.writerow([r['symbol'], r['name'], r['group_name'], r['industry'], r['verdict'],
+        w.writerow([r['symbol'], r['name'], '、'.join(f"{t['theme']}{'›' + t['sub'] if t.get('sub') else ''}" for t in r.get('themes') or []), r['industry'], r['verdict'],
                     r['quant_score'], r['signal'], r['short_act'], r['r_signal'],
                     r.get('last_analyzed') or r.get('last_report') or ''])
     return '﻿' + buf.getvalue()      # BOM：Excel 開啟中文不亂碼

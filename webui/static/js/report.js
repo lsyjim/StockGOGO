@@ -3,6 +3,7 @@ import { h, call, runJob, state, on, toast, num, price, dirClass, signed, ring, 
          confirmBox } from './core.js';
 import { createAIPanel } from './ai_panel.js';
 import { loadWatchlist, toneClass } from './data.js';
+import { accept, fetchSnapshot, staleBanner, reportNote } from './snapshot.js';
 
 let R = {};
 let ai = null;
@@ -28,6 +29,12 @@ export function init(root) {
     h('div', { style: { flex: '1 1 340px', minWidth: 0, position: 'sticky', top: '22px' } }, R.ai)));
   ai = createAIPanel(R.ai, { variant: 'full' });
   on('symbol', () => { R.dirty = true; });
+  on('snapshot', async evt => {
+    if (evt.symbol !== state.symbol || running === evt.symbol) return;
+    if (!R.root.classList.contains('active')) { R.dirty = true; return; }
+    try { const p = await fetchSnapshot(evt.symbol); if (p && p.symbol === state.symbol) { render(p); toast(`${evt.symbol} 報告已更新（${evt.stamp}）`, 'ok'); } }
+    catch (e) { /* ignore */ }
+  });
 }
 
 export function show() {
@@ -36,7 +43,7 @@ export function show() {
   ai.setSymbol(sym, !!p);
   if (R.dirty || !R.shown || R.shown !== sym) {
     R.dirty = false;
-    if (p && p.kind === 'report') render(p);
+    if (p) render(p);           // 任何今日快照都直接顯示（快速版會提示可產生完整版）
     else run(false);
   }
   refreshAddBtn();
@@ -76,11 +83,13 @@ async function run(manual) {
   R.status.innerHTML = '';
   R.status.append(h('div', { class: 'busy' }, h('span', { class: 'spinner' }), msg, h('span', { class: 'mono', style: { marginLeft: 'auto' } }, '')),
     h('div', { class: 'progress indet', style: { marginTop: '10px' } }, h('i')),
-    h('div', { class: 'note', style: { marginTop: '8px' } }, '與舊介面「完整報告」相同：完整分析（含基本面、風險、策略）並寫回自選清單與分析紀錄。'));
+    h('div', { class: 'note', style: { marginTop: '8px' } }, manual
+      ? '重新分析（完整版：含基本面、風險、策略），會覆蓋今日的共用報告；自選清單、題材雷達、個股彈窗同步更新。'
+      : '讀取今日的共用報告；今天還沒有才執行完整分析，結果寫入共用報告與分析紀錄。'));
   const timer = setInterval(() => { R.status.querySelector('.mono').textContent = `${Math.round((Date.now() - t0) / 1000)} 秒`; }, 1000);
   try {
-    const p = await runJob('start_report', [sym], { onProgress: s => { if (s.message) msg.textContent = s.message; } });
-    state.analyses[sym] = p;
+    const p = await runJob('start_report', [sym, !!manual], { onProgress: s => { if (s.message) msg.textContent = s.message; } });
+    accept(p);
     if (state.symbol === sym) {
       R.status.className = 'hidden';
       render(p);
@@ -121,13 +130,21 @@ function render(p) {
   R.crumb.textContent = `${(p.analyzed_at || '').slice(0, 10).replace(/-/g, '/')} · ${p.symbol}${industry ? ' · ' + industry : ''} · 完整量化分析報告`;
   R.title.textContent = `${name} ${p.symbol}`;
   const lastChip = (v.chip_detail || []).find(d => !d.is_missing);
+  R.status.className = 'hidden';
+  R.status.innerHTML = '';
+  const sn = p.snapshot || {};
+  const banner = staleBanner(sn, () => run(true));
+  const scanNote = sn.mode === 'scan' ? h('div', { class: 'banner', role: 'status', style: { borderColor: '#1B4C8A' } },
+    h('span', {}, `這份是 ${sn.stamp} 的快速版報告（批次分析，不含基本面、風險、策略），評級與分數與完整版相同。`),
+    h('button', { class: 'btn', style: { height: '32px', marginLeft: 'auto' }, onclick: () => run(true) }, '產生完整版（覆蓋今日報告）')) : null;
+  if (banner || scanNote) { R.status.className = ''; R.status.append(...[banner, scanNote].filter(Boolean)); }
   R.priceLine.innerHTML = '';
   R.priceLine.append(
     h('span', { class: 'mono', style: { fontSize: '22px', color: '#DCEBFF' } }, price(p.current_price)),
     h('span', { class: `mono ${dirClass(p.price_change)}` }, `${p.price_change > 0 ? '▲' : p.price_change < 0 ? '▼' : ''} ${price(Math.abs(p.price_change ?? 0))} · ${num(Math.abs(p.price_change_pct ?? 0), 2)}%`),
     h('span', {}, `｜籌碼資料：截至 ${fmtDate(lastChip?.date)}`),
     h('span', {}, `｜資料基準：${dday(v.data_date)}`),
-    h('span', {}, `｜分析於 ${(p.analyzed_at || '').slice(11, 16)}`));
+    h('span', { title: `快照版本 v${sn.version || '—'}` }, `｜${reportNote(sn)}`));
   refreshAddBtn();
 
   R.left.innerHTML = '';

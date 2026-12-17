@@ -10,7 +10,9 @@ import datetime
 import json
 
 from webui import db_path
-from webui.analysis import cached, get_db
+from webui import snapshot_service as S
+from webui.db_safe import query as db_safe_query
+from webui.analysis import get_db
 from webui.serialize import to_jsonable
 
 LOGIN_HINT = "新介面的「AI 判讀設定（登入／安裝）」尚未設計，請先在舊介面的 AI 判讀中完成登入後再試。"
@@ -126,10 +128,10 @@ def _period_md(history):
 def interpret(job, symbol, provider, model, mode, question='', web=True, use_history=True):
     AI = _ai()
     from report_formatter import build_ai_report, build_history_context
-    c = cached(symbol)
-    if not c:
+    snap = S.get_snapshot(symbol, with_result=True)       # 報告資料一律讀共用快照
+    if not snap:
         raise ValueError("請先分析這檔股票（主畫面選取或開啟完整報告）再進行 AI 判讀")
-    result, verdict = c['result'], c['verdict']
+    result, verdict = snap['result'], snap['verdict']
     mode = mode if mode in AI.MODES else 'full'
     model = (model or '').strip()
     question = (question or '').strip()
@@ -142,7 +144,8 @@ def interpret(job, symbol, provider, model, mode, question='', web=True, use_his
     job.on_cancel = cancel.cancel
     meta = {'provider': provider, 'provider_label': AI.PROVIDER_LABELS.get(provider, provider),
             'model': model, 'mode': mode, 'mode_label': AI.MODE_LABELS.get(mode, mode),
-            'question': question, 'symbol': symbol, 'analysis_kind': c['kind'], 'analysis_at': c['at']}
+            'question': question, 'symbol': symbol, 'analysis_kind': snap['mode'], 'analysis_at': snap['generated_at'],
+            'snapshot_version': snap['version'], 'snapshot_stamp': snap['stamp']}
 
     history = None
     if use_history:
@@ -194,6 +197,12 @@ def interpret(job, symbol, provider, model, mode, question='', web=True, use_his
         with_retry(get_db().save_ai_interpretation, symbol, a_date, provider, model, mode, question,
                    res.prompt_chars, body, round(res.elapsed, 2), web_enabled=res.web_used, sources=sources,
                    gap_trading_days=meta['gap'], included_previous=meta['included_previous'])
+        try:
+            rid = db_safe_query("SELECT MAX(id) FROM ai_interpretations WHERE symbol = ?", (symbol,))
+            if rid and rid[0][0]:
+                S.record_ai_version(rid[0][0], symbol, snap['version'])
+        except Exception as e:
+            print(f"[AI] 快照版本紀錄失敗：{e}")
     except Exception as e:
         saved, save_error = False, str(e)
         print(f"[AI] 判讀結果存檔失敗：{e}")
@@ -208,6 +217,11 @@ def interpret(job, symbol, provider, model, mode, question='', web=True, use_his
 def history(symbol, limit=50):
     AI = _ai()
     rows = get_db().get_ai_interpretations(symbol, limit=limit)
+    try:
+        used = S.ai_versions(symbol)
+        cur = (S.get_snapshot(symbol) or {}).get('version')
+    except Exception:
+        used, cur = {}, None
     out = []
     for r in rows:
         try:
@@ -224,5 +238,8 @@ def history(symbol, limit=50):
             'conclusion': _conclusion(r.get('response') or ''),
             'web': r.get('web_enabled'), 'gap': r.get('gap_trading_days'),
             'included_previous': r.get('included_previous'), 'sources': sources,
+            'snapshot_version': used.get(r.get('id')),
+            # 判讀後快照已更新（或判讀早於快照機制）→ 顯示「根據舊版報告」
+            'outdated': bool(cur and used.get(r.get('id')) != cur),
         })
     return to_jsonable(out)

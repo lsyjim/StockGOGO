@@ -335,8 +335,9 @@ def test_api_maps_errors_to_messages(monkeypatch):
 
     def busy(*a, **k):
         raise db_safe.DbBusyError('資料庫忙碌，資料未寫入')
-    monkeypatch.setattr(groups, 'list_groups', busy)
-    r = a.groups()
+    from webui import themes
+    monkeypatch.setattr(themes, 'list_themes', busy)
+    r = a.theme_list()
     assert r['ok'] is False and r['kind'] == 'db_busy'
 
 

@@ -104,7 +104,20 @@
 | 總覽 K 線：3Y 區間 | 設計稿只有 3M/6M/1Y；新增 3Y 以對應舊介面 Period 選項 | 確認是否保留 |
 | 舊介面「Market: TW/US」 | 新介面只做台股 | 確認美股是否仍需要 |
 | 自選清單：自訂排序（上移／下移／移到頂端／底端） | 舊介面 `move_watchlist_up` 等（L7833～L7859）；新介面只能「依自訂順序」排序顯示，不能調整 | 需設計拖曳排序 |
+| 題材雷達：分頁切換列 | 設計稿各題材頁之間沒有切換方式；新介面在標題下加「總覽／四象限／排行與推薦」分頁 | 確認位置與樣式 |
+| 題材雷達：自選清單頁的「族群」 | Watchlist 設計稿仍是「族群」；依題材雷達規格改為「題材篩選」與「所屬題材」標籤，移除族群新增／移動 | 更新 Watchlist 設計稿 |
+| 題材雷達：concept_map.json 匯出／匯入 | 後端與 API 已完成（`themes.export_concept_map`／`import_concept_map`），畫面尚未放按鈕（規格列為最低優先） | 補在題材總覽工具列 |
+| 題材雷達：題材排序（拖曳） | 後端 `reorder_themes` 已有；畫面只有子題材上移／下移 | 需設計題材拖曳排序 |
+| 自選清單「乖離」欄位寫回 | 舊介面寫回 `watchlist.bias_20` 取自不存在的 `result['bias']`，恆為 0（既有行為，未改）；題材雷達改讀 `mean_reversion.bias_analysis.bias_20` | 若要修正舊介面寫回需改 main.py（另案） |
 | 總覽工具列：ADX、籌碼新鮮度圓點、上次掃描 | 舊介面 `_refresh_top_indices`（L5356）、`_refresh_chip_freshness`（L5423） | 可加到總覽標題列 |
+
+---
+
+## 二之一、題材雷達（feature/theme-radar）已完成範圍
+
+- 頁面：題材總覽（熱圖＋KPI＋今日精選股＋差一項）、題材明細（子題材收合、成分股增刪、改名、刪除、子題材排序、報告欄、★加入自選）、四象限、排行與推薦、個股彈窗。
+- 共用分析報告快照：`analysis_snapshot`；自選清單、完整報告、總覽評級卡、AI 判讀、題材各頁、個股彈窗都讀同一份；重新分析推送 `snapshot_updated`。
+- 定義文件：`docs/theme_radar_definitions.md`。資料匯入：`scripts/import_theme_radar.py`（先備份、唯讀開來源、`--dry-run`、可重跑）。
 
 ---
 
@@ -114,7 +127,7 @@
 
 | # | 邏輯 | 位置 | 新介面現況 | 建議抽出方式 |
 |---|---|---|---|---|
-| 1 | 完整報告寫回（組 recommendation、scan vs report 差異說明、save_analysis、update_recommendation、update_quant_data） | `StockAnalysisApp.show_analysis_report()` L6610 內 | `webui/analysis.py::_write_back_report` 照同順序呼叫 `_compose_recommendation`（L779）、`_scan_vs_report_note`（L812）與 `WatchlistDatabase` 方法 | 抽成 `report_service.write_back(db, symbol, result)` |
+| 1 | 完整報告寫回（組 recommendation、scan vs report 差異說明、save_analysis、update_recommendation、update_quant_data） | `StockAnalysisApp.show_analysis_report()` L6610 內 | `webui/analysis.py::write_back`（經 `snapshot_service.ensure_snapshot`）照同順序呼叫 `_compose_recommendation`（L779）、`_scan_vs_report_note`（L812）與 `WatchlistDatabase` 方法 | 抽成 `report_service.write_back(db, symbol, result)` |
 | 2 | 全清單掃描編排（批次預抓、籌碼 daily_update、題材暖機、8 執行緒、persist_r_signal、橫斷面 RS 排名） | `refresh_all_watchlist_analysis()` L6891 | `webui/analysis.py::scan_watchlist` 照同順序呼叫 | 抽成 `scan_service.scan(symbols, progress_cb, cancel_cb)` |
 | 3 | 自選股分類與篩選（verdict、grade、is_sell/is_skip、A/B/◆R/賣出） | `_classify_stock()` L7393、`_verdict_from_text()` L7441（staticmethod）、`_row_matches()` L7472 | 分類直接呼叫 `_stored_verdict`、`StockAnalysisApp._verdict_from_text`；篩選條件在前端照抄 | 抽成模組層級 `classify_row()`、`passes_filter()` |
 | 4 | 啟動時籌碼補洞、每日 16:30 籌碼排程 | `_chip_startup_init()` L4986、`_schedule_daily_chip_update()` L5054 | **新介面刻意不執行**（避免與舊介面重複排程）；只在「全部重新分析」時照舊介面做 daily_update | 抽成 `chip_scheduler` 單例＋跨行程鎖，讓任一介面執行、另一個自動略過 |

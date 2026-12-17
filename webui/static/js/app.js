@@ -2,12 +2,15 @@
 import { $, h, call, state, toast, navIcon, ICONS, onJobs, setSymbol } from './core.js';
 import * as overview from './overview.js';
 import * as watchlist from './watchlist.js';
+import * as theme from './theme.js';
+import { initSnapshots } from './snapshot.js';
 import * as report from './report.js';
 import * as backtest from './backtest.js';
 import * as order from './order.js';
 import { resumeScan } from './scan.js';
+import { closeStock } from './stockview.js';
 
-const PAGES = { overview, watchlist, report, backtest, order };
+const PAGES = { overview, theme, watchlist, report, backtest, order };
 const inited = new Set();
 let current = null;
 
@@ -36,6 +39,7 @@ function buildNav(nav) {
 
 function route() {
   const m = location.hash.match(/^#\/(\w+)(?:\?(.*))?$/);
+  closeStock();
   let key = m ? m[1] : 'overview';
   if (!PAGES[key]) key = 'overview';
   const params = new URLSearchParams(m && m[2] ? m[2] : '');
@@ -72,6 +76,7 @@ async function main() {
   window.addEventListener('hashchange', route);
   route();
   resumeScan();   // 重新整理後接回背景中的掃描
+  initSnapshots(); // 共用報告快照：snapshot_updated 事件
   // 舊介面偵測：載入時立即檢查一次，之後每 30 秒檢查（涵蓋之後才啟動的舊介面）
   const checkOld = async () => {
     try {

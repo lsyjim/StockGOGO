@@ -1,11 +1,14 @@
-// 自選股管理：新增／批次匯入／族群／搜尋篩選排序／多選批次操作／忽略清單
+// 自選股管理：新增／批次匯入／題材篩選／搜尋篩選排序／多選批次操作／忽略清單
+// 題材資料存在題材雷達（與自選清單分開）：這裡只「看」所屬題材，維護在題材雷達頁。
 import { h, call, runJob, waitJob, state, on, toast, num, badge, confirmBox, promptBox, modal, goto,
          setSymbol, store, ICONS } from './core.js';
-import { loadWatchlist, loadGroups, toneClass } from './data.js';
+import { loadWatchlist, loadThemes, toneClass } from './data.js';
+import { openTheme } from './theme.js';
+import { stampCell } from './snapshot.js';
 import { startScan, confirmScanAll, track, isScanning, scanStatus } from './scan.js';
 
 let R = {};
-const F = { group: 'all', grade: 'all', q: '', sort: store.get('wl.sort', 'score') };
+const F = { theme: 'all', grade: 'all', q: '', sort: store.get('wl.sort', 'score') };
 const sel = new Set();
 let ignoreCount = 0;
 
@@ -44,21 +47,22 @@ export function init(root) {
   R.ignoreNum = h('span', { class: 'mono', style: { fontSize: '20px', color: '#DCEBFF' } }, '—');
   const side = h('div', { class: 'col', style: { flex: '0 0 260px', minWidth: '220px' } },
     h('section', { class: 'cy', style: { display: 'flex', flexDirection: 'column', gap: '12px' } },
-      h('h3', { class: 'st' }, '族群 ', h('span', { class: 'tag' }, '// GROUPS')), R.groupList,
-      h('button', { class: 'btn', onclick: newGroup }, '＋ 新增族群')),
+      h('h3', { class: 'st' }, '題材篩選 ', h('span', { class: 'tag' }, '// THEMES')), R.groupList,
+      h('div', { class: 'note' }, '題材在「題材雷達」維護；這裡只篩選自選股所屬的題材。'),
+      h('button', { class: 'btn', onclick: () => goto('theme') }, '前往題材雷達')),
     h('section', { class: 'cy', style: { display: 'flex', flexDirection: 'column', gap: '8px' } },
       h('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center' } }, h('span', {}, '忽略清單'), R.ignoreNum),
       h('div', { class: 'note' }, '自動交易「存股黑名單」：只看不動，不會被自動交易（ignore_list.json）'),
       h('button', { class: 'btn', disabled: true, title: '忽略清單管理頁設計中，請在舊介面自動交易視窗管理' }, '管理忽略清單 · 設計中')));
   root.append(h('div', { class: 'row', style: { alignItems: 'flex-start' } }, side, listPanel()));
   on('watchlist', () => { if (R.visible) renderList(); });
-  on('groups', renderGroups);
+  on('themes', renderGroups);
   on('scan', () => { R.scanBtn.disabled = isScanning(); if (R.visible) renderSelbar(); });
 }
 
 export async function show() {
   R.visible = true;
-  await Promise.all([loadWatchlist(true), loadGroups(), refreshIgnore()]);
+  await Promise.all([loadWatchlist(true), loadThemes(), refreshIgnore()]);
   renderGroups();
   renderList();
 }
@@ -69,18 +73,9 @@ async function refreshIgnore() {
 }
 
 // ── 新增／匯入 ─────────────────────────────────────────────────────────
-function groupSelect(extra) {
-  const s = h('select', { class: 'in', ...extra });
-  s.append(h('option', { value: '' }, '未分組'));
-  (state.groups || []).forEach(g => s.append(h('option', { value: String(g.id) }, g.name)));
-  return s;
-}
-
 function addPanel() {
   R.addInput = h('input', { class: 'in', placeholder: '例：2308 或 台達電', style: { width: '100%' },
     onkeydown: e => { if (e.key === 'Enter') addOne(); } });
-  R.addGroup = groupSelect({ style: { width: '100%' } });
-  on('groups', () => { const v = R.addGroup.value; const n = groupSelect({ style: { width: '100%' } }); n.value = v; R.addGroup.replaceWith(n); R.addGroup = n; });
   R.addAnalyze = h('input', { type: 'checkbox', checked: store.get('wl.addAnalyze', true) });
   R.batchText = h('textarea', { class: 'in', rows: 3, placeholder: '2330, 2454, 3017\n或每行一檔；亦可貼上含代號欄位的 CSV',
     style: { width: '100%', height: '84px', padding: '10px 12px', resize: 'vertical', lineHeight: 1.5 } });
@@ -94,7 +89,6 @@ function addPanel() {
     h('h3', { class: 'st' }, '新增股票 ', h('span', { class: 'tag' }, '// ADD')),
     h('div', { class: 'row', style: { alignItems: 'flex-end', gap: '14px' } },
       h('label', { class: 'lb', style: { flex: '1 1 220px' } }, '代號或名稱', R.addInput),
-      h('label', { class: 'lb', style: { flex: '0 1 200px' } }, '加入族群', R.addGroup),
       h('label', { class: 'chk', style: { height: '40px' } }, R.addAnalyze, '加入後立即分析'),
       h('button', { class: 'btnp', onclick: addOne }, '＋ 加入自選')),
     h('div', { class: 'lb' }, '批次匯入（貼上多檔代號，或匯入 CSV）', R.batchText),
@@ -139,57 +133,50 @@ async function importBatch() {
 
 async function doAdd(codes, label) {
   store.set('wl.addAnalyze', R.addAnalyze.checked);
-  const gid = R.addGroup.value ? Number(R.addGroup.value) : null;
-  const r = await call('add_stocks', codes, gid, R.addAnalyze.checked);
+  const r = await call('add_stocks', codes, R.addAnalyze.checked);
   const parts = [];
   if (r.added.length) parts.push(`已加入 ${r.added.length} 檔`);
   if (r.duplicate.length) parts.push(`${r.duplicate.length} 檔已在清單`);
   if (r.invalid.length) parts.push(`${r.invalid.length} 檔無效：${r.invalid.join('、')}`);
   if (r.over_limit.length) parts.push(`超過上限 ${r.limit} 檔，${r.over_limit.length} 檔未加入`);
   toast(parts.join('；') || `未加入 ${label}`, r.added.length ? 'ok' : 'warn', 6000);
-  await Promise.all([loadWatchlist(true), loadGroups()]);
+  await loadWatchlist(true);
   if (r.job_id) track(r.job_id, `分析新加入的 ${r.added.length} 檔`);
 }
 
-// ── 族群 ─────────────────────────────────────────────────────────────
+// ── 題材篩選 ─────────────────────────────────────────────────────────────
+const inTheme = (r, key) => (key === 'all' ? true : key === 'none' ? !(r.themes || []).length
+  : (r.themes || []).some(t => String(t.theme_id) === key));
+
 function renderGroups() {
   if (!R.groupList) return;
   const rows = state.watchlist || [];
-  const items = [['all', '全部', rows.length, null]];
-  (state.groups || []).forEach(g => items.push([String(g.id), g.name, g.count, g]));
-  items.push(['none', '未分組', rows.filter(r => !r.group_id).length, null]);
-  if (!items.some(i => i[0] === F.group)) F.group = 'all';
+  const items = [['all', '全部', rows.length]];
+  (state.themes || []).forEach(t => {
+    const n = rows.filter(r => inTheme(r, String(t.id))).length;
+    if (n) items.push([String(t.id), t.name, n]);
+  });
+  items.push(['none', '未歸題材', rows.filter(r => inTheme(r, 'none')).length]);
+  if (!items.some(i => i[0] === F.theme)) F.theme = 'all';
   R.groupList.innerHTML = '';
-  items.forEach(([key, name, count, g]) => {
-    const b = h('button', { class: F.group === key ? 'on' : '', 'aria-pressed': String(F.group === key),
-      onclick: () => { F.group = key; renderGroups(); renderList(); } },
+  items.forEach(([key, name, count]) => {
+    R.groupList.append(h('button', { class: F.theme === key ? 'on' : '', 'aria-pressed': String(F.theme === key),
+      onclick: () => { F.theme = key; renderGroups(); renderList(); } },
       h('span', { style: { overflow: 'hidden', textOverflow: 'ellipsis' } }, name),
-      h('span', { style: { display: 'flex', alignItems: 'center', gap: '8px' } },
-        g ? h('span', { class: 'gact' },
-          h('span', { role: 'button', title: '重新命名', style: { fontSize: '12px', color: '#5FE6FF' }, onclick: e => { e.stopPropagation(); renameGroup(g); } }, '改名'),
-          h('span', { role: 'button', title: '刪除族群', style: { fontSize: '12px', color: '#FF8A8A' }, onclick: e => { e.stopPropagation(); deleteGroup(g); } }, '刪除')) : null,
-        h('span', { class: 'mono', style: { color: '#7F9BC2' } }, String(count))));
-    R.groupList.append(b);
+      h('span', { class: 'mono', style: { color: '#7F9BC2' } }, String(count))));
   });
 }
 
-async function newGroup() {
-  const name = await promptBox('新增族群', '族群名稱');
-  if (!name || !name.trim()) return;
-  try { await call('create_group', name.trim()); toast(`已新增族群「${name.trim()}」`, 'ok'); await loadGroups(); }
-  catch (e) { toast(e.message, 'error'); }
-}
-async function renameGroup(g) {
-  const name = await promptBox('重新命名族群', '族群名稱', g.name);
-  if (!name || !name.trim() || name.trim() === g.name) return;
-  try { await call('rename_group', g.id, name.trim()); await loadGroups(); await loadWatchlist(true); }
-  catch (e) { toast(e.message, 'error'); }
-}
-async function deleteGroup(g) {
-  const ok = await confirmBox('刪除族群', `刪除「${g.name}」？其中 ${g.count} 檔股票會移到「未分組」，不會從自選清單移除。`, '刪除', true);
-  if (!ok) return;
-  try { await call('delete_group', g.id); if (F.group === String(g.id)) F.group = 'all'; await loadGroups(); await loadWatchlist(true); }
-  catch (e) { toast(e.message, 'error'); }
+function themeTags(r) {
+  const ts = r.themes || [];
+  if (!ts.length) return h('span', { style: { color: '#4E6A92' } }, '—');
+  const seen = new Set();
+  const uniq = ts.filter(t => (seen.has(t.theme_id) ? false : seen.add(t.theme_id)));
+  const box = h('span', { style: { display: 'flex', flexWrap: 'wrap', gap: '4px', maxWidth: '220px' } });
+  uniq.slice(0, 3).forEach(t => box.append(h('a', { href: '#', class: 'grp', title: `開啟題材「${t.theme}」`,
+    onclick: e => { e.preventDefault(); openTheme(t.theme_id); } }, t.theme)));
+  if (uniq.length > 3) box.append(h('span', { class: 'grp', title: uniq.slice(3).map(t => t.theme).join('、') }, `+${uniq.length - 3}`));
+  return box;
 }
 
 // ── 清單 ─────────────────────────────────────────────────────────────
@@ -217,7 +204,7 @@ function listPanel() {
       h('table', { class: 't' },
         h('thead', { style: { position: 'sticky', top: 0, zIndex: 1 } }, h('tr', {},
           h('th', { scope: 'col', style: { width: '36px' } }, R.checkAll),
-          ...['股票', '族群', '分', '評級', 'R 軌', '建議', '上次分析', '操作'].map((t, i) =>
+          ...['股票', '所屬題材', '分', '評級', 'R 軌', '建議', '報告', '操作'].map((t, i) =>
             h('th', { scope: 'col', style: { textAlign: [2].includes(i) ? 'right' : i === 7 ? 'right' : 'left' } }, t)))),
         R.tbody)),
     R.foot);
@@ -228,9 +215,9 @@ function filtered() {
   const gf = GRADE_FILTERS.find(g => g[0] === F.grade)[2];
   const sorter = (SORTS.find(s => s[0] === F.sort) || SORTS[0])[2];
   return rows.filter(r => {
-    if (F.group === 'none' ? r.group_id : F.group !== 'all' && String(r.group_id) !== F.group) return false;
+    if (!inTheme(r, F.theme)) return false;
     if (!gf(r)) return false;
-    if (F.q && !`${r.symbol} ${r.name} ${r.industry} ${r.group_name}`.toLowerCase().includes(F.q)) return false;
+    if (F.q && !`${r.symbol} ${r.name} ${r.industry} ${(r.themes || []).map(t => t.theme).join(' ')}`.toLowerCase().includes(F.q)) return false;
     return true;
   }).sort(sorter);
 }
@@ -242,8 +229,8 @@ function renderList() {
   const rows = state.watchlist || [];
   // 已不存在的選取移除
   [...sel].forEach(s => { if (!rows.some(r => r.symbol === s)) sel.delete(s); });
-  // 評級篩選按鈕（計數依目前族群）
-  const inGroup = rows.filter(r => (F.group === 'none' ? !r.group_id : F.group === 'all' || String(r.group_id) === F.group));
+  // 評級篩選按鈕（計數依目前題材篩選）
+  const inGroup = rows.filter(r => inTheme(r, F.theme));
   R.gradeBar.innerHTML = '';
   GRADE_FILTERS.forEach(([k, l, fn]) => R.gradeBar.append(h('button', {
     class: `pill ${F.grade === k ? 'on' : ''}`, 'aria-pressed': String(F.grade === k),
@@ -267,12 +254,12 @@ function renderList() {
       h('th', { scope: 'row', style: { textAlign: 'left', fontWeight: 500 } },
         h('a', { href: '#', onclick: e => { e.preventDefault(); goto('overview', r.symbol); } }, name || r.symbol),
         h('span', { class: 'mono', style: { color: '#7F9BC2', marginLeft: '8px', fontSize: '12px' } }, r.symbol)),
-      h('td', {}, r.group_id ? h('span', { class: 'grp' }, r.group_name) : h('span', { style: { color: '#4E6A92' } }, '—')),
+      h('td', {}, themeTags(r)),
       h('td', { class: 'mono', style: { textAlign: 'right' } }, r.analyzed ? num(r.quant_score, 0) : '—'),
       h('td', {}, r.analyzed ? badge(r.verdict, isSell(r)) : h('span', { class: 'note' }, '待分析')),
       h('td', { style: { fontSize: '12px', color: '#B9CCE8', maxWidth: '140px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }, title: r.r_signal || '' }, r.r_signal || '—'),
       h('td', { class: toneClass(advice), title: [r.signal, r.scen_name, r.timing].filter(Boolean).join(' · ') }, advice),
-      h('td', { class: 'mono', style: { fontSize: '12px', color: '#7F9BC2' } }, fmtTime(r.last_analyzed)),
+      h('td', {}, stampCell(r.symbol, r.report, r.last_analyzed)),
       h('td', { style: { textAlign: 'right', whiteSpace: 'nowrap' } },
         h('button', { class: 'btn', style: { height: '30px', padding: '0 10px', fontSize: '12px' }, onclick: () => { setSymbol(r.symbol); goto('report'); } }, '分析'),
         h('button', { class: 'btn', style: { height: '30px', padding: '0 10px', fontSize: '12px', marginLeft: '6px', color: '#FF8A8A' }, onclick: () => removeSyms([r.symbol]) }, '移除'))));
@@ -297,7 +284,6 @@ function renderSelbar() {
   R.selbar.append(
     h('b', { style: { color: '#5FE6FF' } }, `已選取 ${syms.length} 檔`),
     h('button', { class: 'btn', style: small, disabled: isScanning(), onclick: () => startScan(syms) }, '重新分析'),
-    h('button', { class: 'btn', style: small, onclick: () => moveSyms(syms) }, '移到族群…'),
     h('button', { class: 'btn', style: small, onclick: () => ignoreSyms(syms) }, '加入忽略清單'),
     h('button', { class: 'btn danger', style: small, onclick: () => removeSyms(syms) }, '移除所選'),
     h('button', { class: 'btn', style: { ...small, marginLeft: 'auto' }, onclick: () => { sel.clear(); renderList(); } }, '取消選取'));
@@ -312,19 +298,7 @@ async function removeSyms(syms) {
     const r = await call('remove_stocks', syms);
     toast(`已移除 ${r.removed.length} 檔`, r.removed.length === syms.length ? 'ok' : 'warn');
     syms.forEach(s => sel.delete(s));
-    await Promise.all([loadWatchlist(true), loadGroups()]);
-  } catch (e) { toast(e.message, 'error'); }
-}
-
-async function moveSyms(syms) {
-  const s = groupSelect({ style: { width: '100%' } });
-  const v = await modal({ title: `移到族群（${syms.length} 檔）`, content: h('label', { class: 'lb' }, '目標族群', s),
-    actions: [{ label: '取消', value: null }, { label: '移動', primary: true, value: () => s.value || 'none' }] });
-  if (v === null || v === undefined) return;
-  try {
-    await call('move_to_group', syms, v === 'none' ? null : Number(v));
-    toast(`已移動 ${syms.length} 檔`, 'ok');
-    await Promise.all([loadWatchlist(true), loadGroups()]);
+    await loadWatchlist(true);
   } catch (e) { toast(e.message, 'error'); }
 }
 

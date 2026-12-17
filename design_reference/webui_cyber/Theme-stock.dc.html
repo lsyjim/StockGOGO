@@ -1,0 +1,244 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<title>個股快速檢視</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Orbitron:wght@500;700&family=Rajdhani:wght@500;600;700&family=JetBrains+Mono:wght@400;600&family=Noto+Sans+TC:wght@400;500;700&display=swap">
+<style>
+body{margin:0;background:#030814}
+a{color:#5FE6FF}a:hover{color:#B5F4FF}
+.grid{background-color:#030814;background-image:linear-gradient(rgba(56,225,255,.05) 1px,transparent 1px),linear-gradient(90deg,rgba(56,225,255,.05) 1px,transparent 1px);background-size:32px 32px}
+.cy{box-sizing:border-box;background:rgba(7,22,48,.92);border:1px solid #1B4C8A;box-shadow:inset 0 0 40px rgba(37,99,235,.14),inset 0 1px 0 rgba(56,225,255,.35);clip-path:polygon(0 0,calc(100% - 18px) 0,100% 18px,100% 100%,18px 100%,0 calc(100% - 18px))}
+.tag{font-family:Orbitron,sans-serif;font-size:10px;letter-spacing:2px;color:#38E1FF;font-weight:500}
+.mono{font-family:'JetBrains Mono',monospace}
+.t{width:100%;border-collapse:separate;border-spacing:0;overflow:clip;font-size:14px}
+.t th,.t td{padding:10px 14px;border-bottom:1px solid #12305A;color:#DCEBFF}
+.t thead th{font-size:12px;font-weight:600;color:#5FE6FF;background:#081A33;letter-spacing:1px}
+.t tbody tr:last-child th,.t tbody tr:last-child td{border-bottom:0}
+button,input,select,textarea{font-family:inherit}
+.btn{height:40px;padding:0 16px;border:1px solid #1B4C8A;background:#04101F;color:#DCEBFF;border-radius:2px;font-size:14px;cursor:pointer}
+.btnp{height:40px;padding:0 18px;border:1px solid #38E1FF;background:#1D4ED8;color:#fff;border-radius:2px;font-size:14px;font-weight:600;cursor:pointer}
+.in{height:40px;box-sizing:border-box;background:#04101F;border:1px solid #1B4C8A;color:#DCEBFF;padding:0 12px;border-radius:2px;font-size:14px;outline:0}
+.lb{display:flex;flex-direction:column;gap:6px;font-size:12px;color:#7F9BC2}
+</style>
+</helmet>
+<div class="grid" style="min-height:900px;box-sizing:border-box;color:#DCEBFF;font-family:Rajdhani,'Noto Sans TC',sans-serif;font-size:14px;display:flex;flex-wrap:wrap">
+<nav aria-label="主選單" style="flex:0 0 76px;box-sizing:border-box;padding:18px 0;display:flex;flex-direction:column;align-items:center;gap:10px;border-right:1px solid #12305A;background:rgba(4,14,32,.9)">
+<div style="width:40px;height:40px;background:#38E1FF;box-shadow:0 0 18px rgba(56,225,255,.45);display:flex;align-items:center;justify-content:center;margin-bottom:14px"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#04111F" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 17l6-6 4 4 8-8"/></svg></div>
+<a href="#" aria-label="總覽" style="width:46px;height:46px;display:flex;align-items:center;justify-content:center;color:#7F9BC2"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg></a><a href="#" aria-label="題材雷達" style="width:46px;height:46px;display:flex;align-items:center;justify-content:center;background:#0B2A52;border:1px solid #38E1FF;color:#5FE6FF"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="3" width="8" height="8"/><rect x="13" y="3" width="8" height="5"/><rect x="13" y="10" width="8" height="11"/><rect x="3" y="13" width="8" height="8"/></svg></a><a href="#" aria-label="自選清單" style="width:46px;height:46px;display:flex;align-items:center;justify-content:center;color:#7F9BC2"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 3l2.8 5.7 6.2.9-4.5 4.4 1 6.2L12 17.3 6.5 20.2l1-6.2L3 9.6l6.2-.9z"/></svg></a><a href="#" aria-label="完整報告" style="width:46px;height:46px;display:flex;align-items:center;justify-content:center;color:#7F9BC2"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M6 3h9l4 4v14H6z"/><path d="M15 3v4h4M9 12h7M9 16h7"/></svg></a><a href="#" aria-label="回測" style="width:46px;height:46px;display:flex;align-items:center;justify-content:center;color:#7F9BC2"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l3 2"/></svg></a><a href="#" aria-label="訊號驗證" style="width:46px;height:46px;display:flex;align-items:center;justify-content:center;color:#7F9BC2"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M9 12l2 2 4-4"/><circle cx="12" cy="12" r="9"/></svg></a><a href="#" aria-label="下單" style="width:46px;height:46px;display:flex;align-items:center;justify-content:center;color:#7F9BC2"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M7 7h10v10H7z"/><path d="M12 3v4M12 17v4M3 12h4M17 12h4"/></svg></a></nav>
+<div style="flex:999 1 560px;min-width:0;box-sizing:border-box;padding:22px 26px;display:flex;flex-direction:column;gap:18px">
+<div style="flex:1;display:flex;align-items:center;justify-content:center;padding:30px 0;background:rgba(2,6,16,.7)"><div role="dialog" aria-label="大銀微系統 4576 快速檢視" class="cy" style="width:min(920px,100%);padding:22px 24px;display:flex;flex-direction:column;gap:14px;border-color:#38E1FF">
+<div style="display:flex;flex-wrap:wrap;align-items:baseline;gap:14px">
+<h2 style="margin:0;font-size:22px">大銀微系統 <span class="mono" style="color:#7F9BC2;font-size:16px">4576</span></h2>
+<span class="mono" style="font-size:24px">[價]</span><span class="mono" style="color:#FF5A5A">▲ 2.1%</span>
+<button class="btn" aria-label="關閉" style="margin-left:auto;width:40px;padding:0">✕</button></div>
+<div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center"><span style="font-size:12px;color:#7F9BC2">所屬題材</span><a href="Theme-detail.dc.html" style="padding:4px 10px;border:1px solid #38E1FF;color:#5FE6FF;font-size:12px;text-decoration:none">機器人 › 傳動/關節核心</a><a href="Theme-detail.dc.html" style="padding:4px 10px;border:1px solid #38E1FF;color:#5FE6FF;font-size:12px;text-decoration:none">機器人 › 伺服馬達/驅動器</a></div>
+<div style="background:#04101F;border:1px solid #12305A;padding:10px"><div style="display:flex;gap:14px;font-size:12px;color:#7F9BC2;margin-bottom:4px"><span><span style="color:#FBBF24">●</span> MA5</span><span><span style="color:#38E1FF">●</span> MA20</span><span style="margin-left:auto">日 K · 示意資料</span></div>
+<svg viewBox="0 0 800 290" preserveAspectRatio="none" role="img" aria-label="大銀微系統日 K 線示意圖" style="width:100%;height:260px;display:block;color:#38E1FF"><line x1="0" x2="800" y1="58" y2="58" stroke="currentColor" stroke-opacity=".08" vector-effect="non-scaling-stroke"/>
+<line x1="0" x2="800" y1="115" y2="115" stroke="currentColor" stroke-opacity=".08" vector-effect="non-scaling-stroke"/>
+<line x1="0" x2="800" y1="172" y2="172" stroke="currentColor" stroke-opacity=".08" vector-effect="non-scaling-stroke"/>
+<line x1="7" x2="7" y1="96" y2="115" stroke="#FF5A5A"/>
+<rect x="3" y="96" width="8" height="11" fill="#FF5A5A"/>
+<rect x="3" y="274" width="8" height="14" fill="#FF5A5A" fill-opacity=".35"/>
+<line x1="20" x2="20" y1="73" y2="100" stroke="#FF5A5A"/>
+<rect x="16" y="78" width="8" height="18" fill="#FF5A5A"/>
+<rect x="16" y="259" width="8" height="29" fill="#FF5A5A" fill-opacity=".35"/>
+<line x1="33" x2="33" y1="48" y2="80" stroke="#FF5A5A"/>
+<rect x="29" y="58" width="8" height="20" fill="#FF5A5A"/>
+<rect x="29" y="265" width="8" height="23" fill="#FF5A5A" fill-opacity=".35"/>
+<line x1="47" x2="47" y1="50" y2="66" stroke="#2FE0A0"/>
+<rect x="43" y="58" width="8" height="5" fill="#2FE0A0"/>
+<rect x="43" y="254" width="8" height="34" fill="#2FE0A0" fill-opacity=".35"/>
+<line x1="60" x2="60" y1="57" y2="71" stroke="#FF5A5A"/>
+<rect x="56" y="58" width="8" height="5" fill="#FF5A5A"/>
+<rect x="56" y="273" width="8" height="15" fill="#FF5A5A" fill-opacity=".35"/>
+<line x1="73" x2="73" y1="55" y2="68" stroke="#2FE0A0"/>
+<rect x="69" y="58" width="8" height="4" fill="#2FE0A0"/>
+<rect x="69" y="255" width="8" height="33" fill="#2FE0A0" fill-opacity=".35"/>
+<line x1="87" x2="87" y1="51" y2="70" stroke="#FF5A5A"/>
+<rect x="83" y="57" width="8" height="5" fill="#FF5A5A"/>
+<rect x="83" y="255" width="8" height="33" fill="#FF5A5A" fill-opacity=".35"/>
+<line x1="100" x2="100" y1="53" y2="71" stroke="#2FE0A0"/>
+<rect x="96" y="57" width="8" height="8" fill="#2FE0A0"/>
+<rect x="96" y="273" width="8" height="15" fill="#2FE0A0" fill-opacity=".35"/>
+<line x1="113" x2="113" y1="16" y2="77" stroke="#FF5A5A"/>
+<rect x="109" y="36" width="8" height="29" fill="#FF5A5A"/>
+<rect x="109" y="238" width="8" height="50" fill="#FF5A5A" fill-opacity=".35"/>
+<line x1="127" x2="127" y1="24" y2="40" stroke="#FF5A5A"/>
+<rect x="123" y="28" width="8" height="8" fill="#FF5A5A"/>
+<rect x="123" y="258" width="8" height="30" fill="#FF5A5A" fill-opacity=".35"/>
+<line x1="140" x2="140" y1="21" y2="31" stroke="#FF5A5A"/>
+<rect x="136" y="26" width="8" height="2" fill="#FF5A5A"/>
+<rect x="136" y="277" width="8" height="11" fill="#FF5A5A" fill-opacity=".35"/>
+<line x1="153" x2="153" y1="23" y2="40" stroke="#2FE0A0"/>
+<rect x="149" y="26" width="8" height="8" fill="#2FE0A0"/>
+<rect x="149" y="268" width="8" height="20" fill="#2FE0A0" fill-opacity=".35"/>
+<line x1="167" x2="167" y1="22" y2="72" stroke="#2FE0A0"/>
+<rect x="163" y="34" width="8" height="18" fill="#2FE0A0"/>
+<rect x="163" y="254" width="8" height="34" fill="#2FE0A0" fill-opacity=".35"/>
+<line x1="180" x2="180" y1="50" y2="67" stroke="#2FE0A0"/>
+<rect x="176" y="52" width="8" height="9" fill="#2FE0A0"/>
+<rect x="176" y="273" width="8" height="15" fill="#2FE0A0" fill-opacity=".35"/>
+<line x1="193" x2="193" y1="54" y2="76" stroke="#2FE0A0"/>
+<rect x="189" y="61" width="8" height="13" fill="#2FE0A0"/>
+<rect x="189" y="273" width="8" height="15" fill="#2FE0A0" fill-opacity=".35"/>
+<line x1="207" x2="207" y1="65" y2="83" stroke="#2FE0A0"/>
+<rect x="203" y="74" width="8" height="5" fill="#2FE0A0"/>
+<rect x="203" y="261" width="8" height="27" fill="#2FE0A0" fill-opacity=".35"/>
+<line x1="220" x2="220" y1="57" y2="88" stroke="#FF5A5A"/>
+<rect x="216" y="62" width="8" height="17" fill="#FF5A5A"/>
+<rect x="216" y="254" width="8" height="34" fill="#FF5A5A" fill-opacity=".35"/>
+<line x1="233" x2="233" y1="59" y2="81" stroke="#2FE0A0"/>
+<rect x="229" y="62" width="8" height="11" fill="#2FE0A0"/>
+<rect x="229" y="258" width="8" height="30" fill="#2FE0A0" fill-opacity=".35"/>
+<line x1="247" x2="247" y1="68" y2="103" stroke="#2FE0A0"/>
+<rect x="243" y="73" width="8" height="26" fill="#2FE0A0"/>
+<rect x="243" y="268" width="8" height="20" fill="#2FE0A0" fill-opacity=".35"/>
+<line x1="260" x2="260" y1="96" y2="100" stroke="#2FE0A0"/>
+<rect x="256" y="99" width="8" height="1" fill="#2FE0A0"/>
+<rect x="256" y="273" width="8" height="15" fill="#2FE0A0" fill-opacity=".35"/>
+<line x1="273" x2="273" y1="90" y2="116" stroke="#2FE0A0"/>
+<rect x="269" y="100" width="8" height="11" fill="#2FE0A0"/>
+<rect x="269" y="266" width="8" height="22" fill="#2FE0A0" fill-opacity=".35"/>
+<line x1="287" x2="287" y1="110" y2="130" stroke="#2FE0A0"/>
+<rect x="283" y="111" width="8" height="13" fill="#2FE0A0"/>
+<rect x="283" y="269" width="8" height="19" fill="#2FE0A0" fill-opacity=".35"/>
+<line x1="300" x2="300" y1="117" y2="143" stroke="#2FE0A0"/>
+<rect x="296" y="124" width="8" height="16" fill="#2FE0A0"/>
+<rect x="296" y="274" width="8" height="14" fill="#2FE0A0" fill-opacity=".35"/>
+<line x1="313" x2="313" y1="134" y2="151" stroke="#FF5A5A"/>
+<rect x="309" y="136" width="8" height="4" fill="#FF5A5A"/>
+<rect x="309" y="254" width="8" height="34" fill="#FF5A5A" fill-opacity=".35"/>
+<line x1="327" x2="327" y1="126" y2="138" stroke="#FF5A5A"/>
+<rect x="323" y="132" width="8" height="4" fill="#FF5A5A"/>
+<rect x="323" y="269" width="8" height="19" fill="#FF5A5A" fill-opacity=".35"/>
+<line x1="340" x2="340" y1="125" y2="178" stroke="#2FE0A0"/>
+<rect x="336" y="132" width="8" height="45" fill="#2FE0A0"/>
+<rect x="336" y="261" width="8" height="27" fill="#2FE0A0" fill-opacity=".35"/>
+<line x1="353" x2="353" y1="171" y2="187" stroke="#FF5A5A"/>
+<rect x="349" y="173" width="8" height="4" fill="#FF5A5A"/>
+<rect x="349" y="276" width="8" height="12" fill="#FF5A5A" fill-opacity=".35"/>
+<line x1="367" x2="367" y1="144" y2="176" stroke="#FF5A5A"/>
+<rect x="363" y="148" width="8" height="25" fill="#FF5A5A"/>
+<rect x="363" y="264" width="8" height="24" fill="#FF5A5A" fill-opacity=".35"/>
+<line x1="380" x2="380" y1="134" y2="151" stroke="#FF5A5A"/>
+<rect x="376" y="140" width="8" height="8" fill="#FF5A5A"/>
+<rect x="376" y="261" width="8" height="27" fill="#FF5A5A" fill-opacity=".35"/>
+<line x1="393" x2="393" y1="107" y2="142" stroke="#FF5A5A"/>
+<rect x="389" y="121" width="8" height="19" fill="#FF5A5A"/>
+<rect x="389" y="268" width="8" height="20" fill="#FF5A5A" fill-opacity=".35"/>
+<line x1="407" x2="407" y1="119" y2="155" stroke="#2FE0A0"/>
+<rect x="403" y="121" width="8" height="24" fill="#2FE0A0"/>
+<rect x="403" y="266" width="8" height="22" fill="#2FE0A0" fill-opacity=".35"/>
+<line x1="420" x2="420" y1="134" y2="147" stroke="#FF5A5A"/>
+<rect x="416" y="136" width="8" height="9" fill="#FF5A5A"/>
+<rect x="416" y="259" width="8" height="29" fill="#FF5A5A" fill-opacity=".35"/>
+<line x1="433" x2="433" y1="118" y2="139" stroke="#FF5A5A"/>
+<rect x="429" y="135" width="8" height="1" fill="#FF5A5A"/>
+<rect x="429" y="274" width="8" height="14" fill="#FF5A5A" fill-opacity=".35"/>
+<line x1="447" x2="447" y1="133" y2="156" stroke="#2FE0A0"/>
+<rect x="443" y="135" width="8" height="18" fill="#2FE0A0"/>
+<rect x="443" y="267" width="8" height="21" fill="#2FE0A0" fill-opacity=".35"/>
+<line x1="460" x2="460" y1="135" y2="155" stroke="#FF5A5A"/>
+<rect x="456" y="140" width="8" height="13" fill="#FF5A5A"/>
+<rect x="456" y="261" width="8" height="27" fill="#FF5A5A" fill-opacity=".35"/>
+<line x1="473" x2="473" y1="117" y2="142" stroke="#FF5A5A"/>
+<rect x="469" y="122" width="8" height="18" fill="#FF5A5A"/>
+<rect x="469" y="259" width="8" height="29" fill="#FF5A5A" fill-opacity=".35"/>
+<line x1="487" x2="487" y1="108" y2="132" stroke="#2FE0A0"/>
+<rect x="483" y="122" width="8" height="1" fill="#2FE0A0"/>
+<rect x="483" y="256" width="8" height="32" fill="#2FE0A0" fill-opacity=".35"/>
+<line x1="500" x2="500" y1="115" y2="127" stroke="#FF5A5A"/>
+<rect x="496" y="115" width="8" height="7" fill="#FF5A5A"/>
+<rect x="496" y="258" width="8" height="30" fill="#FF5A5A" fill-opacity=".35"/>
+<line x1="513" x2="513" y1="110" y2="127" stroke="#2FE0A0"/>
+<rect x="509" y="115" width="8" height="9" fill="#2FE0A0"/>
+<rect x="509" y="273" width="8" height="15" fill="#2FE0A0" fill-opacity=".35"/>
+<line x1="527" x2="527" y1="122" y2="143" stroke="#2FE0A0"/>
+<rect x="523" y="124" width="8" height="13" fill="#2FE0A0"/>
+<rect x="523" y="261" width="8" height="27" fill="#2FE0A0" fill-opacity=".35"/>
+<line x1="540" x2="540" y1="128" y2="158" stroke="#2FE0A0"/>
+<rect x="536" y="137" width="8" height="16" fill="#2FE0A0"/>
+<rect x="536" y="263" width="8" height="25" fill="#2FE0A0" fill-opacity=".35"/>
+<line x1="553" x2="553" y1="138" y2="154" stroke="#FF5A5A"/>
+<rect x="549" y="146" width="8" height="7" fill="#FF5A5A"/>
+<rect x="549" y="255" width="8" height="33" fill="#FF5A5A" fill-opacity=".35"/>
+<line x1="567" x2="567" y1="141" y2="154" stroke="#FF5A5A"/>
+<rect x="563" y="146" width="8" height="1" fill="#FF5A5A"/>
+<rect x="563" y="271" width="8" height="17" fill="#FF5A5A" fill-opacity=".35"/>
+<line x1="580" x2="580" y1="138" y2="146" stroke="#FF5A5A"/>
+<rect x="576" y="139" width="8" height="7" fill="#FF5A5A"/>
+<rect x="576" y="278" width="8" height="10" fill="#FF5A5A" fill-opacity=".35"/>
+<line x1="593" x2="593" y1="131" y2="162" stroke="#2FE0A0"/>
+<rect x="589" y="139" width="8" height="18" fill="#2FE0A0"/>
+<rect x="589" y="264" width="8" height="24" fill="#2FE0A0" fill-opacity=".35"/>
+<line x1="607" x2="607" y1="110" y2="164" stroke="#FF5A5A"/>
+<rect x="603" y="121" width="8" height="36" fill="#FF5A5A"/>
+<rect x="603" y="262" width="8" height="26" fill="#FF5A5A" fill-opacity=".35"/>
+<line x1="620" x2="620" y1="112" y2="150" stroke="#2FE0A0"/>
+<rect x="616" y="121" width="8" height="23" fill="#2FE0A0"/>
+<rect x="616" y="275" width="8" height="13" fill="#2FE0A0" fill-opacity=".35"/>
+<line x1="633" x2="633" y1="140" y2="147" stroke="#2FE0A0"/>
+<rect x="629" y="144" width="8" height="1" fill="#2FE0A0"/>
+<rect x="629" y="269" width="8" height="19" fill="#2FE0A0" fill-opacity=".35"/>
+<line x1="647" x2="647" y1="141" y2="184" stroke="#2FE0A0"/>
+<rect x="643" y="145" width="8" height="36" fill="#2FE0A0"/>
+<rect x="643" y="238" width="8" height="50" fill="#2FE0A0" fill-opacity=".35"/>
+<line x1="660" x2="660" y1="178" y2="202" stroke="#2FE0A0"/>
+<rect x="656" y="181" width="8" height="14" fill="#2FE0A0"/>
+<rect x="656" y="261" width="8" height="27" fill="#2FE0A0" fill-opacity=".35"/>
+<line x1="673" x2="673" y1="194" y2="214" stroke="#2FE0A0"/>
+<rect x="669" y="195" width="8" height="9" fill="#2FE0A0"/>
+<rect x="669" y="272" width="8" height="16" fill="#2FE0A0" fill-opacity=".35"/>
+<line x1="687" x2="687" y1="185" y2="206" stroke="#FF5A5A"/>
+<rect x="683" y="186" width="8" height="18" fill="#FF5A5A"/>
+<rect x="683" y="255" width="8" height="33" fill="#FF5A5A" fill-opacity=".35"/>
+<line x1="700" x2="700" y1="180" y2="201" stroke="#2FE0A0"/>
+<rect x="696" y="186" width="8" height="3" fill="#2FE0A0"/>
+<rect x="696" y="276" width="8" height="12" fill="#2FE0A0" fill-opacity=".35"/>
+<line x1="713" x2="713" y1="189" y2="198" stroke="#2FE0A0"/>
+<rect x="709" y="189" width="8" height="1" fill="#2FE0A0"/>
+<rect x="709" y="254" width="8" height="34" fill="#2FE0A0" fill-opacity=".35"/>
+<line x1="727" x2="727" y1="183" y2="191" stroke="#FF5A5A"/>
+<rect x="723" y="185" width="8" height="5" fill="#FF5A5A"/>
+<rect x="723" y="268" width="8" height="20" fill="#FF5A5A" fill-opacity=".35"/>
+<line x1="740" x2="740" y1="171" y2="186" stroke="#FF5A5A"/>
+<rect x="736" y="178" width="8" height="7" fill="#FF5A5A"/>
+<rect x="736" y="274" width="8" height="14" fill="#FF5A5A" fill-opacity=".35"/>
+<line x1="753" x2="753" y1="145" y2="185" stroke="#FF5A5A"/>
+<rect x="749" y="147" width="8" height="31" fill="#FF5A5A"/>
+<rect x="749" y="253" width="8" height="35" fill="#FF5A5A" fill-opacity=".35"/>
+<line x1="767" x2="767" y1="132" y2="161" stroke="#FF5A5A"/>
+<rect x="763" y="138" width="8" height="9" fill="#FF5A5A"/>
+<rect x="763" y="258" width="8" height="30" fill="#FF5A5A" fill-opacity=".35"/>
+<line x1="780" x2="780" y1="131" y2="139" stroke="#FF5A5A"/>
+<rect x="776" y="138" width="8" height="1" fill="#FF5A5A"/>
+<rect x="776" y="257" width="8" height="31" fill="#FF5A5A" fill-opacity=".35"/>
+<line x1="793" x2="793" y1="120" y2="141" stroke="#FF5A5A"/>
+<rect x="789" y="129" width="8" height="9" fill="#FF5A5A"/>
+<rect x="789" y="256" width="8" height="32" fill="#FF5A5A" fill-opacity=".35"/>
+<polyline points="60,71 73,64 87,60 100,61 113,56 127,49 140,42 153,38 167,35 180,40 193,49 207,60 220,65 233,70 247,77 260,82 273,89 287,101 300,115 313,122 327,128 340,142 353,151 367,153 380,154 393,152 407,145 420,138 433,135 447,138 460,142 473,137 487,134 500,130 513,125 527,124 540,130 553,135 567,141 580,144 593,148 607,142 620,141 633,141 647,149 660,157 673,174 687,182 700,191 713,193 727,191 740,186 753,178 767,168 780,157 793,146" fill="none" stroke="#FBBF24" stroke-width="1.5" vector-effect="non-scaling-stroke"/>
+<polyline points="260,63 273,64 287,66 300,70 313,74 327,77 340,83 353,89 367,93 380,98 393,103 407,109 420,114 433,118 447,123 460,126 473,128 487,131 500,133 513,135 527,136 540,139 553,140 567,140 580,140 593,141 607,139 620,137 633,137 647,139 660,143 673,146 687,148 700,151 713,153 727,155 740,158 753,159 767,160 780,161 793,161" fill="none" stroke="#38E1FF" stroke-width="1.5" vector-effect="non-scaling-stroke"/></svg></div>
+<div style="display:flex;flex-wrap:wrap;gap:6px"><span style="padding:4px 10px;border:1px solid #1B4C8A;background:#0B2A52;color:#B5F4FF;font-size:12px">RS 85</span><span style="padding:4px 10px;border:1px solid #1B4C8A;background:#0B2A52;color:#B5F4FF;font-size:12px">KD 黃金交叉</span><span style="padding:4px 10px;border:1px solid #1B4C8A;background:#0B2A52;color:#B5F4FF;font-size:12px">均線多頭排列</span><span style="padding:4px 10px;border:1px solid #1B4C8A;background:#0B2A52;color:#B5F4FF;font-size:12px">量增 +28%</span><span style="padding:4px 10px;border:1px solid #1B4C8A;background:#0B2A52;color:#B5F4FF;font-size:12px">法人連買 3 日</span></div>
+<div style="display:flex;flex-wrap:wrap;align-items:center;gap:14px;padding:12px 14px;background:#04142B;border:1px solid #1B4C8A">
+<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#2FE0A0" stroke-width="2.4" aria-hidden="true"><path d="M5 12l5 5 9-10"/></svg>
+<div style="flex:1 1 260px"><div style="font-weight:600">今日分析報告已存在</div><div style="font-size:12px;color:#7F9BC2">14:30 由題材掃描產生 · 自選清單與題材頁共用同一份，不會重跑</div></div>
+<span style="padding:4px 12px;border:1px solid #FBBF24;color:#FBBF24;font-weight:700">B 級 · 76 分</span>
+<a href="Report.dc.html" class="btnp" style="display:inline-flex;align-items:center;text-decoration:none">開啟完整報告</a></div>
+<div style="display:flex;gap:10px"><button class="btn" style="flex:1">＋ 加入自選清單</button><button class="btn" style="flex:1">重新分析（覆蓋今日報告）</button></div>
+</div></div>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

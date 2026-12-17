@@ -40,7 +40,7 @@ def main():
         print("缺少 pywebview，請先執行：pip install -r requirements-webui.txt")
         sys.exit(1)
 
-    from webui import STATIC_DIR, analysis, groups, instance_lock, settings
+    from webui import STATIC_DIR, analysis, instance_lock, settings, migrate_all
     from webui.api import WebApi
 
     lock_info = instance_lock.acquire()
@@ -48,10 +48,7 @@ def main():
     for w in lock_info['warnings']:
         print(f"[WebUI] 注意：{w}")
     settings.ensure_file()
-    try:
-        groups.migrate()
-    except Exception as e:
-        print(f"[WebUI] 族群資料表建立失敗（族群功能停用）：{e}")
+    migrate_all()
     threading.Thread(target=analysis.warmup, name='warmup', daemon=True).start()
 
     api = WebApi(lock_info)
