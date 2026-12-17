@@ -1,0 +1,5 @@
+# 新版「科技藍」網頁介面（python main_web.py）額外需要的套件。
+# 舊版介面（python main.py）不需要這些套件。
+# 安裝：pip install -r requirements-webui.txt
+pywebview>=5.0      # 原生視窗（macOS 用系統 WebKit，不需另裝瀏覽器）
+psutil>=5.9         # 偵測舊介面是否同時執行

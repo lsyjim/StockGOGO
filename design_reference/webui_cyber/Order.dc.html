@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<title>下單視窗</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Orbitron:wght@500;700&family=Rajdhani:wght@500;600;700&family=JetBrains+Mono:wght@400;600&family=Noto+Sans+TC:wght@400;500;700&display=swap">
+<style>
+body{margin:0;background:#030814}
+a{color:#5FE6FF}a:hover{color:#B5F4FF}
+.grid{background-color:#030814;background-image:linear-gradient(rgba(56,225,255,.05) 1px,transparent 1px),linear-gradient(90deg,rgba(56,225,255,.05) 1px,transparent 1px);background-size:32px 32px}
+.cy{box-sizing:border-box;background:rgba(7,22,48,.92);border:1px solid #1B4C8A;box-shadow:inset 0 0 40px rgba(37,99,235,.14),inset 0 1px 0 rgba(56,225,255,.35);clip-path:polygon(0 0,calc(100% - 18px) 0,100% 18px,100% 100%,18px 100%,0 calc(100% - 18px))}
+.tag{font-family:Orbitron,sans-serif;font-size:10px;letter-spacing:2px;color:#38E1FF;font-weight:500}
+.mono{font-family:'JetBrains Mono',monospace}
+.t{width:100%;border-collapse:separate;border-spacing:0;overflow:clip;font-size:14px}
+.t th,.t td{padding:10px 14px;border-bottom:1px solid #12305A;color:#DCEBFF}
+.t thead th{font-size:12px;font-weight:600;color:#5FE6FF;background:#081A33;letter-spacing:1px}
+.t tbody tr:last-child th,.t tbody tr:last-child td{border-bottom:0}
+button,input,select,textarea{font-family:inherit}
+.btn{height:40px;padding:0 16px;border:1px solid #1B4C8A;background:#04101F;color:#DCEBFF;border-radius:2px;font-size:14px;cursor:pointer}
+.btnp{height:40px;padding:0 18px;border:1px solid #38E1FF;background:#1D4ED8;color:#fff;border-radius:2px;font-size:14px;font-weight:600;cursor:pointer}
+.in{height:40px;box-sizing:border-box;background:#04101F;border:1px solid #1B4C8A;color:#DCEBFF;padding:0 12px;border-radius:2px;font-size:14px;outline:0}
+.lb{display:flex;flex-direction:column;gap:6px;font-size:12px;color:#7F9BC2}
+</style>
+</helmet>
+<div class="grid" style="min-height:1080px;box-sizing:border-box;color:#DCEBFF;font-family:Rajdhani,'Noto Sans TC',sans-serif;font-size:14px;display:flex;flex-wrap:wrap">
+<nav aria-label="主選單" style="flex:0 0 76px;box-sizing:border-box;padding:18px 0;display:flex;flex-direction:column;align-items:center;gap:10px;border-right:1px solid #12305A;background:rgba(4,14,32,.9)">
+<div style="width:40px;height:40px;background:#38E1FF;box-shadow:0 0 18px rgba(56,225,255,.45);display:flex;align-items:center;justify-content:center;margin-bottom:14px"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#04111F" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 17l6-6 4 4 8-8"/></svg></div>
+<a href="#" aria-label="總覽" style="width:46px;height:46px;display:flex;align-items:center;justify-content:center;color:#7F9BC2"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg></a><a href="#" aria-label="自選清單" style="width:46px;height:46px;display:flex;align-items:center;justify-content:center;color:#7F9BC2"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 3l2.8 5.7 6.2.9-4.5 4.4 1 6.2L12 17.3 6.5 20.2l1-6.2L3 9.6l6.2-.9z"/></svg></a><a href="#" aria-label="完整報告" style="width:46px;height:46px;display:flex;align-items:center;justify-content:center;color:#7F9BC2"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M6 3h9l4 4v14H6z"/><path d="M15 3v4h4M9 12h7M9 16h7"/></svg></a><a href="#" aria-label="回測" style="width:46px;height:46px;display:flex;align-items:center;justify-content:center;color:#7F9BC2"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l3 2"/></svg></a><a href="#" aria-label="訊號驗證" style="width:46px;height:46px;display:flex;align-items:center;justify-content:center;color:#7F9BC2"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M9 12l2 2 4-4"/><circle cx="12" cy="12" r="9"/></svg></a><a href="#" aria-label="下單" style="width:46px;height:46px;display:flex;align-items:center;justify-content:center;background:#0B2A52;border:1px solid #38E1FF;color:#5FE6FF"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M7 7h10v10H7z"/><path d="M12 3v4M12 17v4M3 12h4M17 12h4"/></svg></a></nav>
+<div style="flex:999 1 560px;min-width:0;box-sizing:border-box;padding:22px 26px;display:flex;flex-direction:column;gap:18px">
+<header style="display:flex;flex-wrap:wrap;align-items:center;gap:14px">
+<div style="margin-right:auto"><div style="font-size:13px;color:#7F9BC2">交易 · 富邦證券</div>
+<h1 style="margin:2px 0 0;font-size:26px;font-weight:700;font-family:Orbitron,'Noto Sans TC',sans-serif">下單</h1></div></header><section class="cy" style="padding:16px 20px;display:flex;flex-wrap:wrap;align-items:center;gap:14px">
+<span style="width:10px;height:10px;background:#2FE0A0;box-shadow:0 0 10px #2FE0A0"></span>
+<div style="margin-right:auto"><div style="font-weight:600">富邦證券 · 已登入</div><div style="font-size:12px;color:#7F9BC2">憑證有效 · 登入時間 08:45</div></div>
+<button class="btn">重新整理</button><button class="btn">登出</button></section><div style="display:flex;flex-wrap:wrap;gap:18px;align-items:flex-start">
+<div style="flex:1 1 400px;min-width:0"><section class="cy" style="padding:18px 20px;display:flex;flex-direction:column;gap:14px">
+<h3 style="margin:0;font-size:16px;font-weight:600;">委託下單 <span class="tag">// ORDER ENTRY</span></h3>
+<div style="display:flex;gap:8px;align-items:flex-end"><label class="lb" style="flex:1">股票代號<input class="in mono" value="2330"></label><button class="btn">查詢報價</button></div>
+<div style="display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:1px;background:#12305A;border:1px solid #12305A">
+<div style="background:#04101F;padding:8px 10px"><div style="font-size:11px;color:#7F9BC2">成交</div><div class="mono" style="color:#FF5A5A">1,085</div></div>
+<div style="background:#04101F;padding:8px 10px"><div style="font-size:11px;color:#7F9BC2">買一</div><div class="mono">1,080</div></div>
+<div style="background:#04101F;padding:8px 10px"><div style="font-size:11px;color:#7F9BC2">賣一</div><div class="mono">1,085</div></div>
+<div style="background:#04101F;padding:8px 10px"><div style="font-size:11px;color:#7F9BC2">漲停</div><div class="mono" style="color:#FF5A5A">1,180</div></div>
+<div style="background:#04101F;padding:8px 10px"><div style="font-size:11px;color:#7F9BC2">跌停</div><div class="mono" style="color:#2FE0A0">967</div></div></div>
+<div role="radiogroup" aria-label="買賣別" style="display:flex;gap:6px">
+<sc-for list="{{sides}}" as="s" hint-placeholder-count="2"><button onClick="{{s.pick}}" role="radio" aria-checked="{{s.on}}" style="{{s.style}}">{{s.label}}</button></sc-for></div>
+<div class="lb">價格類型<div role="group" aria-label="價格類型" style="display:flex;gap:4px"><button style="flex:1;height:40px;border:1px solid #38E1FF;background:#0B3A75;color:#fff;font-size:13px;border-radius:2px">限價</button><button style="flex:1;height:40px;border:1px solid #1B4C8A;background:#04101F;color:#B9CCE8;font-size:13px;border-radius:2px">市價</button><button style="flex:1;height:40px;border:1px solid #1B4C8A;background:#04101F;color:#B9CCE8;font-size:13px;border-radius:2px">平盤價</button></div></div>
+<div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px">
+<label class="lb">委託價格<div style="display:flex;gap:4px"><button class="btn" aria-label="價格減一檔" style="width:40px;padding:0">−</button><input class="in mono" value="1,080" style="flex:1;min-width:0;text-align:center"><button class="btn" aria-label="價格加一檔" style="width:40px;padding:0">+</button></div></label>
+<label class="lb">委託張數（1 張 = 1,000 股）<div style="display:flex;gap:4px"><button class="btn" aria-label="減少一張" style="width:40px;padding:0">−</button><input class="in mono" value="1" style="flex:1;min-width:0;text-align:center"><button class="btn" aria-label="增加一張" style="width:40px;padding:0">+</button></div></label></div>
+<div class="lb">委託時效<div role="group" aria-label="委託時效" style="display:flex;gap:4px"><button style="flex:1;height:40px;border:1px solid #38E1FF;background:#0B3A75;color:#fff;font-size:13px;border-radius:2px">當日有效</button><button style="flex:1;height:40px;border:1px solid #1B4C8A;background:#04101F;color:#B9CCE8;font-size:13px;border-radius:2px">立即成交否則取消</button><button style="flex:1;height:40px;border:1px solid #1B4C8A;background:#04101F;color:#B9CCE8;font-size:13px;border-radius:2px">全部成交否則取消</button></div></div><div class="lb">市場類型<div role="group" aria-label="市場類型" style="display:flex;gap:4px"><button style="flex:1;height:40px;border:1px solid #38E1FF;background:#0B3A75;color:#fff;font-size:13px;border-radius:2px">一般</button><button style="flex:1;height:40px;border:1px solid #1B4C8A;background:#04101F;color:#B9CCE8;font-size:13px;border-radius:2px">盤中零股</button><button style="flex:1;height:40px;border:1px solid #1B4C8A;background:#04101F;color:#B9CCE8;font-size:13px;border-radius:2px">定盤</button></div></div>
+<div style="display:flex;justify-content:space-between;align-items:baseline;padding:10px 12px;background:#04101F;border:1px solid #12305A"><span style="color:#7F9BC2;font-size:13px">預估金額（未含手續費）</span><span class="mono" style="font-size:20px">1,080,000</span></div>
+<button style="{{submitStyle}}">{{submitLabel}}</button>
+<div style="font-size:12px;color:#7F9BC2">送出前會再顯示一次確認視窗</div>
+</section></div>
+<div style="flex:1.4 1 520px;min-width:0;display:flex;flex-direction:column;gap:18px"><section class="cy" style="padding:18px 0 6px">
+<div style="display:flex;align-items:center;padding:0 20px 12px"><h3 style="margin:0;font-size:16px;font-weight:600;margin-right:auto">庫存 <span class="tag">// INVENTORY</span></h3><span style="font-size:13px;color:#7F9BC2">總損益 <b class="mono" style="color:#FF5A5A;font-size:16px">+205,000</b></span></div>
+<div style="overflow-x:auto"><table class="t"><thead><tr><th scope="col" style="width:22%;text-align:left">股票</th><th scope="col" style="width:13%;text-align:right">股數</th><th scope="col" style="width:15%;text-align:right">成本</th><th scope="col" style="width:14%;text-align:right">現價</th><th scope="col" style="width:20%;text-align:right">損益</th><th scope="col" style="width:16%;text-align:right">報酬</th></tr></thead><tbody>
+<tr><th scope="row" style="text-align:left;font-weight:600">台積電<span class="mono" style="display:block;font-size:12px;color:#7F9BC2;font-weight:400">2330</span></th><td class="mono" style="text-align:right">2,000</td><td class="mono" style="text-align:right">1,012.5</td><td class="mono" style="text-align:right">1,085</td><td class="mono" style="text-align:right;color:#FF5A5A">+145,000</td><td class="mono" style="text-align:right;color:#FF5A5A">+7.16%</td></tr>
+<tr><th scope="row" style="text-align:left;font-weight:600">聯發科<span class="mono" style="display:block;font-size:12px;color:#7F9BC2;font-weight:400">2454</span></th><td class="mono" style="text-align:right">1,000</td><td class="mono" style="text-align:right">1,402</td><td class="mono" style="text-align:right">1,390</td><td class="mono" style="text-align:right;color:#2FE0A0">-12,000</td><td class="mono" style="text-align:right;color:#2FE0A0">-0.86%</td></tr>
+<tr><th scope="row" style="text-align:left;font-weight:600">奇鋐<span class="mono" style="display:block;font-size:12px;color:#7F9BC2;font-weight:400">3017</span></th><td class="mono" style="text-align:right">3,000</td><td class="mono" style="text-align:right">588</td><td class="mono" style="text-align:right">612</td><td class="mono" style="text-align:right;color:#FF5A5A">+72,000</td><td class="mono" style="text-align:right;color:#FF5A5A">+4.08%</td></tr></tbody></table></div></section>
+<section class="cy" style="padding:18px 0 6px">
+<div style="padding:0 20px 12px"><h3 style="margin:0;font-size:16px;font-weight:600;">今日委託 <span class="tag">// ORDERS</span></h3></div>
+<div style="overflow-x:auto"><table class="t"><thead><tr><th scope="col" style="width:14%;text-align:left">時間</th><th scope="col" style="width:20%;text-align:left">股票</th><th scope="col" style="width:10%;text-align:center">買賣</th><th scope="col" style="width:12%;text-align:right">價格</th><th scope="col" style="width:9%;text-align:right">張數</th><th scope="col" style="width:17%;text-align:left">狀態</th><th scope="col" style="width:18%;text-align:center">操作</th></tr></thead><tbody>
+<tr><th scope="row" class="mono" style="text-align:left;font-weight:500">09:02:14</th><td style="text-align:left">2330 台積電</td><td style="text-align:center;color:#FF5A5A">買進</td><td class="mono" style="text-align:right">1,075</td><td class="mono" style="text-align:right">1</td><td style="text-align:left;color:#2FE0A0">全部成交</td><td style="text-align:center"><br></td></tr>
+<tr><th scope="row" class="mono" style="text-align:left;font-weight:500">10:31:50</th><td style="text-align:left">3017 奇鋐</td><td style="text-align:center;color:#2FE0A0">賣出</td><td class="mono" style="text-align:right">615</td><td class="mono" style="text-align:right">2</td><td style="text-align:left;color:#FBBF24">委託中</td><td style="text-align:center"><button class='btn' style='height:30px;font-size:12px'>取消</button></td></tr>
+<tr><th scope="row" class="mono" style="text-align:left;font-weight:500">11:05:03</th><td style="text-align:left">2454 聯發科</td><td style="text-align:center;color:#FF5A5A">買進</td><td class="mono" style="text-align:right">1,380</td><td class="mono" style="text-align:right">1</td><td style="text-align:left;color:#7F9BC2">已取消</td><td style="text-align:center"><br></td></tr></tbody></table></div></section></div></div>
+<div style="font-size:12px;color:#7F9BC2">示意資料 · 帳號與憑證資料只在登入視窗輸入，這個畫面不顯示</div>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1080}}'>
+class Component extends DCLogic {
+  constructor(p){ super(p); this.state = { side: 'buy' }; }
+  renderVals() {
+    const buy = this.state.side === 'buy';
+    const base = 'flex:1;height:48px;font-size:16px;font-weight:700;border-radius:2px;cursor:pointer;';
+    const mk = (id, label, col) => ({ label, on: this.state.side === id ? 'true' : 'false',
+      style: base + (this.state.side === id ? 'border:1px solid ' + col + ';background:' + col + ';color:#030814' : 'border:1px solid #1B4C8A;background:#04101F;color:' + col),
+      pick: () => this.setState({ side: id }) });
+    return { sides: [mk('buy','買進','#FF5A5A'), mk('sell','賣出','#2FE0A0')],
+      submitLabel: buy ? '送出買進委託' : '送出賣出委託',
+      submitStyle: 'height:50px;border:0;border-radius:2px;font-size:16px;font-weight:700;cursor:pointer;color:#030814;background:' + (buy ? '#FF5A5A' : '#2FE0A0') };
+  }
+}
+</script>
+</body>
+</html>

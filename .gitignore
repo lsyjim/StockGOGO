@@ -64,3 +64,7 @@ fubon_login_prefs.json
 # AI 判讀本機設定（無密鑰，但含本機 CLI 路徑）
 ai_settings.json
 ai_settings.json.tmp
+
+# 新版網頁介面（webui）執行期檔案
+.webui.lock
+webui_settings.json

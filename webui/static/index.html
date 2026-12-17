@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<title>StockGOGO · 科技藍</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="css/app.css">
+<!-- TradingView Lightweight Charts™ v4.2.3 · Copyright (c) TradingView, Inc. · Apache License 2.0（vendor/lightweight-charts/LICENSE） -->
+<script src="vendor/lightweight-charts/lightweight-charts.standalone.production.js"></script>
+</head>
+<body>
+<div class="jobbar hidden" id="jobbar"><div class="progress indet"><i></i></div></div>
+<div class="app">
+  <nav class="nav" id="nav" aria-label="主選單"></nav>
+  <main class="main" id="main">
+    <div id="banners"></div>
+    <section class="page" id="page-overview" data-page="overview"></section>
+    <section class="page" id="page-watchlist" data-page="watchlist"></section>
+    <section class="page" id="page-report" data-page="report"></section>
+    <section class="page" id="page-backtest" data-page="backtest"></section>
+    <section class="page" id="page-order" data-page="order"></section>
+  </main>
+</div>
+<div id="toasts" aria-live="polite"></div>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>

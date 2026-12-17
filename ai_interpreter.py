@@ -751,6 +751,7 @@ class ClaudeCLIProvider(BaseCLIProvider):
         except Exception:
             data = None
         if isinstance(data, dict):
+            _set_last_usage(parse_claude_usage(data))
             text = str(data.get('result') or '')
             status = data.get('api_error_status')
             if data.get('is_error') or r.returncode != 0:
@@ -890,6 +891,7 @@ class CodexCLIProvider(BaseCLIProvider):
         finally:
             shutil.rmtree(wd, ignore_errors=True)
             shutil.rmtree(outdir, ignore_errors=True)
+        _set_last_usage(parse_codex_usage(f"{r.stderr}\n{r.stdout}"))
         if r.returncode != 0:
             err = classify_failure('ChatGPT', f"{r.stderr}\n{r.stdout}")
             if err.kind == ERR_NOT_LOGGED_IN:
@@ -1087,6 +1089,74 @@ class LoginSession:
 # ============================================================================
 # 判讀流程（含：未安裝 / 未登入 / 登入過期 → 自動重新登入後重送）
 # ============================================================================
+# ── Token 用量（純紀錄，不影響判讀流程）──────────────────────────────
+# provider.interpret 回傳型別維持 str；用量經由執行緒區域變數帶回 run_interpretation。
+_usage_tls = threading.local()
+
+
+def _set_last_usage(usage):
+    _usage_tls.value = usage
+
+
+def _take_last_usage():
+    u = getattr(_usage_tls, 'value', None)
+    _usage_tls.value = None
+    return u
+
+
+def _int(v):
+    try:
+        return int(v)
+    except (TypeError, ValueError):
+        return None
+
+
+def parse_claude_usage(data: dict):
+    """Claude CLI --output-format json 的 usage / total_cost_usd。"""
+    if not isinstance(data, dict):
+        return None
+    u = data.get('usage') or {}
+    out = {
+        'input_tokens': _int(u.get('input_tokens')),
+        'output_tokens': _int(u.get('output_tokens')),
+        'cache_read_tokens': _int(u.get('cache_read_input_tokens')),
+        'cache_write_tokens': _int(u.get('cache_creation_input_tokens')),
+        'cost_usd': None, 'cost_source': None,
+    }
+    cost = data.get('total_cost_usd', data.get('cost_usd'))
+    try:
+        if cost is not None:
+            out['cost_usd'] = float(cost)
+            out['cost_source'] = 'cli'
+    except (TypeError, ValueError):
+        pass
+    mu = data.get('modelUsage')
+    if isinstance(mu, dict) and mu:
+        out['models'] = list(mu.keys())
+    vals = [out[k] for k in ('input_tokens', 'output_tokens', 'cache_read_tokens', 'cache_write_tokens')]
+    if all(v is None for v in vals) and out['cost_usd'] is None:
+        return None
+    out['total_tokens'] = sum(v or 0 for v in vals)
+    return out
+
+
+_CODEX_TOKENS_RE = re.compile(r'tokens used[:\s]*([\d,]+)', re.I)
+
+
+def parse_codex_usage(text: str):
+    """Codex CLI 結束時印出的「tokens used N」（只有總數，無輸入/輸出拆分）。"""
+    m = None
+    for m in _CODEX_TOKENS_RE.finditer(text or ''):
+        pass
+    if not m:
+        return None
+    n = _int(m.group(1).replace(',', ''))
+    if n is None:
+        return None
+    return {'input_tokens': None, 'output_tokens': None, 'cache_read_tokens': None,
+            'cache_write_tokens': None, 'total_tokens': n, 'cost_usd': None, 'cost_source': None}
+
+
 @dataclass
 class InterpretResult:
     provider: str
@@ -1096,6 +1166,7 @@ class InterpretResult:
     prompt_chars: int
     web_used: bool = False
     web_note: str = ''
+    usage: dict | None = None     # token 用量（CLI 有回報才有）
 
 
 def run_interpretation(provider: BaseCLIProvider, prompt: str, model: str,
@@ -1130,9 +1201,10 @@ def run_interpretation(provider: BaseCLIProvider, prompt: str, model: str,
             raise AIError(ERR_CANCELLED, "已取消判讀。")
         t0 = time.monotonic()
         try:
+            _set_last_usage(None)
             text = provider.interpret(prompt, model, timeout, cancel, web=web)
             return InterpretResult(provider.key, model, text, time.monotonic() - t0, len(prompt),
-                                   web_used=web, web_note=web_note)
+                                   web_used=web, web_note=web_note, usage=_take_last_usage())
         except AIError as e:
             if e.kind == ERR_NOT_LOGGED_IN and relogins < max_relogin and ensure_login:
                 relogins += 1
