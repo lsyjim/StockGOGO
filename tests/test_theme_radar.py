@@ -413,3 +413,13 @@ def test_theme_scan_cancel_keeps_completed(db, no_lookup, monkeypatch):
     assert res['status'] == 'cancelled' and res['cancelled'] and 1 <= res['done'] < 3
     assert len(TS.cached_rows(db)) == res['done']             # 已完成的保留
     assert TS.last_run(db)['status'] == 'cancelled'
+
+
+def test_require_full_upgrades_scan_snapshot(db):
+    S._runs.clear()
+    S.ensure_snapshot('3231', source='theme_scan', path=db, _analyze=fake_analyze())
+    assert S.get_snapshot('3231', path=db)['mode'] == 'scan'
+    s = S.ensure_snapshot('3231', source='report_page', require_full=True, path=db, _analyze=fake_analyze())
+    assert s['mode'] == 'full' and s['version'] == 2 and S._runs['3231'] == 2
+    again = S.ensure_snapshot('3231', source='report_page', require_full=True, path=db, _analyze=fake_analyze())
+    assert again['version'] == 2 and S._runs['3231'] == 2       # 已是完整版 → 不重跑

@@ -89,14 +89,29 @@ export function price(v) {
   const n = Number(v);
   return num(n, n >= 1000 ? 0 : n >= 100 ? 1 : 2);
 }
-export const dirClass = v => (v > 0 ? 'up' : v < 0 ? 'down' : 'flat');
+export const dirClass = v => (v === null || v === undefined || !Number.isFinite(Number(v)) ? 'flat' : v > 0 ? 'up' : v < 0 ? 'down' : 'flat');
 export const arrow = v => (v > 0 ? '▲' : v < 0 ? '▼' : '—');
-export function pctText(v, dec = 2) {
-  if (v === null || v === undefined || Number.isNaN(Number(v))) return '—';
-  const n = Number(v);
-  return `${arrow(n)} ${num(Math.abs(n), dec)}%`;
-}
+export function pctText(v, dec = 2) { return chgFmt(v, { dec, pct: true }).text; }
 export function signed(v, dec = 0) { return num(v, dec, { sign: true }); }
+
+/**
+ * 全站唯一的「漲跌／買賣超」格式：正＝紅（▲ 或 +）、負＝綠（▼ 或 −）、0＝中性色，無值為「—」。
+ *   style: 'arrow'（▲ 1.23%，漲跌幅）或 'sign'（+1,234 張，買賣超、損益）
+ *   回傳 { text, cls }；chg() 直接回傳 <span>，可加在任何表格或卡片。
+ */
+export function chgFmt(v, { dec = 2, pct = false, unit = '', style = 'arrow' } = {}) {
+  if (v === null || v === undefined || v === '' || !Number.isFinite(Number(v))) return { text: '—', cls: 'flat' };
+  const n = Number(v);
+  const abs = num(Math.abs(n), dec) + (pct ? '%' : '') + (unit ? ` ${unit}` : '');
+  const zero = Math.abs(n) < 0.5 * Math.pow(10, -dec);
+  const cls = zero ? 'flat' : n > 0 ? 'up' : 'down';
+  if (style === 'sign') return { text: zero ? abs : `${n > 0 ? '+' : '−'}${abs}`, cls };
+  return { text: zero ? abs : `${n > 0 ? '▲' : '▼'} ${abs}`, cls };
+}
+export function chg(v, opts = {}) {
+  const f = chgFmt(v, opts);
+  return h('span', { class: `mono ${f.cls}${opts.cls ? ' ' + opts.cls : ''}`, title: opts.title || null }, f.text);
+}
 export function netClass(v) { return v > 0 ? 'up' : v < 0 ? 'down' : 'flat'; }
 
 // 評級顏色：A 紅、B 琥珀、R(C/X/SKIP/WAIT) 灰藍、SELL 綠
@@ -239,6 +254,7 @@ export const ICONS = {
   logo: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#04111F" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 17l6-6 4 4 8-8"/></svg>',
   overview: '<rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/>',
   theme: '<rect x="3" y="3" width="8" height="8"/><rect x="13" y="3" width="8" height="5"/><rect x="13" y="10" width="8" height="11"/><rect x="3" y="13" width="8" height="8"/>',
+  about: '<circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.5"/>',
   watchlist: '<path d="M12 3l2.8 5.7 6.2.9-4.5 4.4 1 6.2L12 17.3 6.5 20.2l1-6.2L3 9.6l6.2-.9z"/>',
   report: '<path d="M6 3h9l4 4v14H6z"/><path d="M15 3v4h4M9 12h7M9 16h7"/>',
   backtest: '<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l3 2"/>',
@@ -279,3 +295,13 @@ export function setSymbol(sym) {
   emit('symbol', sym);
 }
 export const goto = (page, symbol) => { if (symbol) setSymbol(symbol); location.hash = `#/${page}`; };
+
+// 外部連結：一律交給系統瀏覽器（pywebview 主視窗不跳離程式）
+document.addEventListener('click', e => {
+  const a = e.target.closest && e.target.closest('a[href]');
+  if (!a) return;
+  const href = a.getAttribute('href') || '';
+  if (!/^https?:\/\//i.test(href)) return;
+  e.preventDefault();
+  call('open_external', href).catch(err => toast(`無法開啟連結：${err.message}`, 'error'));
+}, true);

@@ -6,7 +6,9 @@
 |---|---|
 | Cyber.dc.html | 主畫面（今日總覽：K 線、KD／RSI／MACD、評級、交易計畫、法人、自選清單、AI 判讀） |
 | Report.dc.html | 完整報告頁（01～08 區塊 + AI 判讀面板） |
-| Backtest.dc.html | 回測頁 |
+| Backtest.dc.html | 舊版回測頁設計（已被 Backtest2-* 取代，不要再照這份做） |
+| Backtest2-strategy.dc.html | 新回測：策略回測（出場規則比較、資金曲線、買賣點、交易明細、ⓘ 說明彈窗範例） |
+| Backtest2-signals.dc.html | 新回測：訊號統計（各評級持有 5/10/20 日表現） |
 | Order.dc.html | 下單視窗 |
 | Watchlist.dc.html | 自選股管理（新增／批次匯入／批次操作；「族群」側欄依題材雷達 prompt 改為題材篩選） |
 | Theme-overview.dc.html | 題材雷達：總覽熱圖 + 今日精選股 |

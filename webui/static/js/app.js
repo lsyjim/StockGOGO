@@ -7,10 +7,11 @@ import { initSnapshots } from './snapshot.js';
 import * as report from './report.js';
 import * as backtest from './backtest.js';
 import * as order from './order.js';
+import * as about from './about.js';
 import { resumeScan } from './scan.js';
 import { closeStock } from './stockview.js';
 
-const PAGES = { overview, theme, watchlist, report, backtest, order };
+const PAGES = { overview, theme, watchlist, report, backtest, order, about };
 const inited = new Set();
 let current = null;
 

@@ -56,7 +56,16 @@ def main():
         'StockGOGO · 科技藍', url=os.path.join(STATIC_DIR, 'index.html'), js_api=api,
         width=1480, height=960, min_size=(1100, 720), background_color='#030814')
     api._attach(window)
-    webview.start(debug='--debug' in sys.argv, private_mode=False)
+    # 內建 HTTP 伺服器改用系統配發的空 port：pywebview 預設固定 42001，
+    # 若有另一個程序（例如 Spyder kernel 裡跑過一次）佔住，視窗會打不開。
+    webview.start(debug='--debug' in sys.argv, private_mode=False, http_port=_free_port())
+
+
+def _free_port():
+    import socket
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        s.bind(('127.0.0.1', 0))
+        return s.getsockname()[1]
 
 
 if __name__ == '__main__':

@@ -1,0 +1,753 @@
+{
+ "_meta": {
+  "note": "說明登錄檔：每項依程式實際邏輯撰寫；pending=true 表示細節待確認。鍵名由前端 info(key) 使用。"
+ },
+ "rep.01": {
+  "title": "01 裁決",
+  "what": "三層引擎對這檔股票的最終判斷：評級、綜合分、信心與一句話建議。",
+  "how": "評級＝ThreeLayerEngine.analyze() 的 scenario；文字取 overall_text，若文字與 action_code 方向矛盾會自動以 action_code 校正並加警示。",
+  "read": "先看評級與綜合分，再看下方交易計畫；評級是唯一的進出依據，文字只是說明。",
+  "code": "report_formatter.build_verdict（單一真相源）／decision_engine.ThreeLayerEngine.analyze"
+ },
+ "rep.grade": {
+  "title": "評級（A／B／C／WAIT／SKIP／SELL）",
+  "what": "三層引擎的情境分級。",
+  "how": "依序判斷：方向分 < 40 → SKIP（方向不佳）；位置分 < 40 → WAIT（等待拉回）；賣訊成立（check_sell_signal，urgent 或 warning）→ SELL；否則依時機分級 A／B／C（時機分 X 也歸 C）。",
+  "read": "A＝主攻、B＝追蹤、C＝觀察；WAIT／SKIP 不進場；SELL 為賣出族。",
+  "code": "decision_engine.ThreeLayerEngine.analyze／_build_buy_output"
+ },
+ "rep.grade.A": {
+  "title": "A 級主攻",
+  "what": "時機層的最高級：需要兩個獨立因子交叉確認。",
+  "how": "量價突破類（三盤突破／VP05／Donchian 帶量突破，互斥取一）、形態確立、籌碼／分點各為獨立因子；單一因子最高 A-候選，需第二因子確認才成 A（底部形態 CONFIRMED + 量能確認可單獨成 A）；B 級 + 法人連買 ≥ 3 天或分點主力進場可升 A。action_code＝STRONG_BUY。",
+  "read": "回測與訊號統計以 A 級為預設進場訊號。",
+  "code": "decision_engine.ThreeLayerEngine.score_timing"
+ },
+ "rep.grade.B": {
+  "title": "B 級追蹤",
+  "what": "有進場因子但確認不足。",
+  "how": "action_code＝BUY；綜合分 = 方向分 × 0.35 + 位置分 × 0.65。",
+  "read": "列入追蹤，等第二個因子確認。",
+  "code": "decision_engine.ThreeLayerEngine._build_buy_output"
+ },
+ "rep.grade.C": {
+  "title": "C 級觀察",
+  "what": "方向與位置都過關，但時機訊號不足。",
+  "how": "多頭環境 + RSI／乖離／BB 壓縮其中一項才觸發；時機分 X（無訊號）也歸為 C。action_code＝HOLD。",
+  "read": "觀察即可，不建議進場。",
+  "code": "decision_engine.ThreeLayerEngine.score_timing／_build_buy_output"
+ },
+ "rep.grade.R": {
+  "title": "R 軌（超跌反彈）",
+  "what": "與 A/B/C 完全獨立的逆勢短線軌道，不改變評級。",
+  "how": "mean_reversion.left_buy_signal 觸發時：大盤盤整 → R-TRADE（可交易），多頭／空頭 → R-WATCH（僅參考）；出場只用時間出場 10 個交易日，沒有停損（研究結論）。R_TRACK_ENABLED 預設開。",
+  "read": "畫面上的 R 只代表 R 軌訊號；評級的「灰藍色」徽章（C／WAIT／SKIP／X）不是 R 軌。",
+  "code": "r_track.evaluate_r_track"
+ },
+ "rep.grade.SELL": {
+  "title": "SELL 賣出訊號",
+  "what": "賣訊成立時的評級。",
+  "how": "check_sell_signal 有 urgent 或 warning 級賣訊即為 SELL：urgent → action_code SELL、綜合分強制 25；warning → action_code HOLD、綜合分強制 42。",
+  "read": "持有者依交易計畫（出場）處理；未持有者避開。",
+  "code": "decision_engine.ThreeLayerEngine.check_sell_signal／_build_buy_output"
+ },
+ "rep.score": {
+  "title": "綜合分",
+  "what": "0～100 的品質分數。",
+  "how": "A／B／C：int(方向分 × 0.35 + 位置分 × 0.65)；WAIT＝位置分；SKIP＝方向分；SELL＝25（urgent）或 42（warning）。",
+  "read": "同評級內比較強弱用；不同評級之間以評級為準。",
+  "code": "decision_engine.ThreeLayerEngine._build_buy_output"
+ },
+ "rep.confidence": {
+  "title": "信心",
+  "what": "引擎對裁決的信心標籤。",
+  "how": "A＝High、B＝Medium、C＝Low；SELL urgent＝High、warning＝Medium。",
+  "read": "僅供參考，不另外計分。",
+  "code": "decision_engine.ThreeLayerEngine._build_buy_output"
+ },
+ "rep.02": {
+  "title": "02 分期建議",
+  "what": "短線（5–20 日）、中線（1–3 月）、長線（3–6 月）三段建議。",
+  "how": "由主程式依 action_code 產生（recommendation.short_term／mid_term／long_term）；短中線對已知 action_code 直接查表。",
+  "read": "三段方向一致時訊號較強；短線看時機、長線看基本面。",
+  "code": "main._generate_recommendation_v43 → report_formatter.build_verdict.term_advice",
+  "pending": true
+ },
+ "rep.03": {
+  "title": "03 交易計畫",
+  "what": "進場區、停損、目標、風報比與建議部位。",
+  "how": "全部取自引擎 price_targets 與 portfolio_engine，不在介面重算。",
+  "read": "先確認停損距離與部位，風報比太低（< 1.5）時寧可等。",
+  "code": "report_formatter.build_verdict.plan／decision_engine._compute_targets"
+ },
+ "rep.plan.entry": {
+  "title": "進場區",
+  "what": "建議的買進價格區間。",
+  "how": "支撐 1（support_resistance.support1）～ 現價；若支撐不在現價下方則為現價。",
+  "read": "價格回到區間內再分批。",
+  "code": "report_formatter.build_verdict（entry_zone）"
+ },
+ "rep.plan.stop": {
+  "title": "停損",
+  "what": "跌破就出場的價格。",
+  "how": "有形態（pattern）停損就用形態；否則用支撐 1（低於現價）；都沒有則現價 × 0.93。畫面上的「ATR × 2.0」是 config.ATR_K_STOP，用於部位大小計算。",
+  "read": "進場前先確定可接受的虧損。",
+  "code": "decision_engine.ThreeLayerEngine._compute_targets"
+ },
+ "rep.plan.target": {
+  "title": "目標價",
+  "what": "預估的上檔價位。",
+  "how": "形態目標優先；否則壓力 1（高於現價）；都沒有則現價 × 1.08；若現價已超過目標，改用 max(MA60, 現價) × 1.10。",
+  "read": "到目標附近分批停利。",
+  "code": "decision_engine.ThreeLayerEngine._compute_targets"
+ },
+ "rep.plan.rr": {
+  "title": "RR 風報比",
+  "what": "每承擔 1 元風險可能賺多少。",
+  "how": "(目標 − 現價) ÷ (現價 − 停損)，以 % 計算後相除；停損 ≤ 0 時為 0。",
+  "read": "≥ 2 較理想；只供展示，不影響評分。",
+  "code": "decision_engine.ThreeLayerEngine._compute_targets"
+ },
+ "rep.plan.position": {
+  "title": "建議部位",
+  "what": "A／B 級才給的部位大小（% 與股數）。",
+  "how": "portfolio_engine.evaluate_new_position：風險預算＝資金 × RISK_PCT（A 1.5%、B 1%），股數＝風險預算 ÷ (2 × ATR14)；單筆上限 20%；再依大盤 regime 總曝險上限（多頭 100%／盤整 70%／空頭 40%）、題材集中度 30%、高相關集群 30% 縮小，取最嚴者；< 0.5% 視為不進場。資金用 config.SIMULATED_CAPITAL，單檔視角（不含現有持倉）。",
+  "read": "C 級以下只顯示「觀察中」，不給百分比。",
+  "code": "report_formatter._position_block／portfolio_engine.evaluate_new_position"
+ },
+ "rep.plan.exit": {
+  "title": "交易計畫（出場）",
+  "what": "賣出族（SELL、EXIT 等）改用出場版型。",
+  "how": "出場參考＝現價；持有者停損＝壓力 1（高於現價時）；下檔風險參考＝引擎目標價（賣出情境）。",
+  "read": "已持有者優先處理；未持有者避開。",
+  "code": "report_formatter.build_verdict（is_exit）"
+ },
+ "rep.04": {
+  "title": "04 三層分數與裁決軌跡",
+  "what": "方向分、位置分、時機分級，以及評級每一步怎麼變的紀錄。",
+  "how": "adjustment_trail：時機分級 → 籌碼過濾 → M-Lite → 賣出訊號 → 形態覆蓋，每一階段寫一列（未觸發寫「—」）。",
+  "read": "看評級卡在哪一層。",
+  "code": "decision_engine.ThreeLayerEngine.analyze（trail）"
+ },
+ "rep.layer.direction": {
+  "title": "方向分",
+  "what": "趨勢方向（0～100，門檻 40）。",
+  "how": "以均線排列（MA20／60／120／240）為基礎分，再加減其他方向因子（含 RS 等）。< 40 直接 SKIP。",
+  "read": "≥ 40 才有資格往下評。",
+  "code": "decision_engine.ThreeLayerEngine.score_direction",
+  "pending": true
+ },
+ "rep.layer.position": {
+  "title": "位置分",
+  "what": "目前價位是否適合進場（0～100，門檻 40）。",
+  "how": "綜合乖離、超買、與支撐壓力距離等；< 40 → WAIT（等待拉回）。",
+  "read": "位置分低代表追高風險大。",
+  "code": "decision_engine.ThreeLayerEngine.score_position",
+  "pending": true
+ },
+ "rep.layer.timing": {
+  "title": "時機分級",
+  "what": "A／B／C／X 的時機訊號強度。",
+  "how": "見「A 級主攻」說明：量價突破類、形態、籌碼為三類獨立因子，A 需雙因子確認。",
+  "read": "A 需要兩個獨立因子同時出現。",
+  "code": "decision_engine.ThreeLayerEngine.score_timing"
+ },
+ "rep.05": {
+  "title": "05 量價分析",
+  "what": "今日量能與量價訊號。",
+  "how": "量為「張」（股 ÷ 1000）。均量＝20 日（VOLUME_MA_PERIOD）。",
+  "read": "放量突破較可信；爆量下跌要小心。",
+  "code": "report_formatter.build_verdict.volume_profile"
+ },
+ "rep.vol.ratio": {
+  "title": "量比",
+  "what": "今日量相對 20 日均量的倍數。",
+  "how": "今日量 ÷ 20 日均量；≥ 2.0（VOLUME_SPIKE_THRESHOLD）判定爆量，再依漲跌標「爆量上漲／下跌／震盪」。",
+  "read": "> 1.5 為明顯放量。題材雷達的量比是 ÷ 5 日均量，口徑不同。",
+  "code": "main.QuickAnalyzer._analyze_volume_spike"
+ },
+ "rep.vol.zscore": {
+  "title": "量能 Z 分數",
+  "what": "今日量相對 60 日分布的標準差倍數。",
+  "how": "(今日量 − 60 日均量) ÷ 60 日標準差；≥ 2.5 視為爆量。",
+  "read": "> 2 為異常放量。",
+  "code": "main.QuickAnalyzer._technical_analysis（volume_zscore）"
+ },
+ "rep.vol.trend": {
+  "title": "量能趨勢",
+  "what": "近 5 日量是放大還是縮小。",
+  "how": "近 5 日最後一天的量 > 第一天的量 → 放大，否則縮小。",
+  "read": "粗略參考。",
+  "code": "main.QuickAnalyzer._analyze_volume_spike"
+ },
+ "rep.vol.vp": {
+  "title": "量價訊號與 VP 分數",
+  "what": "VolumePriceAnalyzer 偵測到的量價型態（如 VP05）與分數。",
+  "how": "直接讀 volume_price.signals 與 vp_score，不重算。",
+  "read": "量價同向較健康。",
+  "code": "analyzers.VolumePriceAnalyzer.analyze"
+ },
+ "rep.vol.poc": {
+  "title": "價位分布／POC",
+  "what": "成交量最集中的價位。",
+  "how": "目前引擎沒有提供價位分布（Volume Profile）與 POC 資料，畫面不顯示。",
+  "read": "—",
+  "code": "（尚無）",
+  "pending": true
+ },
+ "rep.06": {
+  "title": "06 籌碼近 10 日明細",
+  "what": "外資、投信、自營商與合計的每日買賣超（張）。",
+  "how": "讀 chip_data_manager.get_daily_detail(days=10)；缺資料的日子標「資料缺漏」並排除於連買計算。正數紅、負數綠。",
+  "read": "看法人是否連續同向。",
+  "code": "chip_data_manager.get_daily_detail"
+ },
+ "rep.chip.days": {
+  "title": "連買／連賣天數",
+  "what": "外資、投信連續買超（正）或賣超（負）的天數。",
+  "how": "讀 chip_flow.foreign_consecutive_days／trust_consecutive_days（缺日不計入）。",
+  "read": "投信連買 ≥ 3 天常是 B→A 升級條件之一。",
+  "code": "chip_data_manager.get_chip_flow"
+ },
+ "rep.chip.strength": {
+  "title": "法人強度 Z 分數",
+  "what": "今日法人淨買相對過去 60 日分布的 Z 分數。",
+  "how": "分布不含今日；合計用三者合計序列自己的 Z（不是三個 Z 平均）。Z > 2 異常大買、Z < −2 異常大賣。只供顯示，不影響裁決。",
+  "read": "配合價格方向判讀。",
+  "code": "chip_data_manager.get_chip_strength"
+ },
+ "rep.chip.avgcost": {
+  "title": "法人均價（≈）",
+  "what": "法人買進成本的近似值。",
+  "how": "以當日收盤價近似，不是真實逐筆成交均價。",
+  "read": "僅能當粗略參考。",
+  "code": "report_formatter.chip_strength_line"
+ },
+ "rep.07": {
+  "title": "07 證據明細",
+  "what": "支持評級的各項證據：PTH、RS、突破觸發、波段條件、月營收、題材。",
+  "how": "全部讀 verdict.evidence，不重算。",
+  "read": "證據越多、方向越一致，評級越可靠。",
+  "code": "report_formatter.build_verdict.evidence"
+ },
+ "rep.ev.pth": {
+  "title": "PTH 52 週高",
+  "what": "現價佔 52 週最高價的比例。",
+  "how": "現價 ÷ 52 週最高價；距 52 週高 =（PTH − 1）× 100%。",
+  "read": "≥ 0.9 代表接近新高（強勢股特徵）。",
+  "code": "main.QuickAnalyzer._technical_analysis（pth_52w）"
+ },
+ "rep.ev.revenue": {
+  "title": "月營收動能",
+  "what": "最近月營收年增率與是否創 12 個月新高。",
+  "how": "讀 revenue_momentum.revenue_yoy／is_12m_high（月營收只用公告日已到的月份）。",
+  "read": "YoY 轉正且創高為加分證據。",
+  "code": "revenue_data_manager"
+ },
+ "rep.08": {
+  "title": "08 風險與警示",
+  "what": "引擎與資料品質的警示彙整。",
+  "how": "合併 decision_matrix 與 recommendation 的 warning_message；籌碼缺日、漲跌幅超過 ±10%（即時價未對齊）也會列出。",
+  "read": "有警示時先確認資料再下判斷。",
+  "code": "report_formatter.build_verdict.warnings"
+ },
+ "rs": {
+  "title": "RS 相對強度",
+  "what": "股票相對加權指數的超額報酬：20 日 × 40% ＋ 60 日 × 60%，換算成 0～100。50 代表與大盤同步；80 以上代表領先大盤約 15% 以上。資料不足 60 日時只用 20 日。",
+  "how": "超額報酬 rs＝(個股 20 日報酬 − 大盤 20 日報酬) × 0.4 ＋ (個股 60 日報酬 − 大盤 60 日報酬) × 0.6；分數＝50 ＋ rs × 2，限制在 0～100（超額 ±25% 封頂）。個股或大盤資料 ≤ 60 筆時只用 20 日；大盤資料 ≤ 20 筆或計算失敗時固定為 50。\n註：正式分析的「20 日／60 日」實際取 iloc[-20]／iloc[-60]（相隔 19／59 個交易日）；回測（signal_backtest、backtest_v2）用 iloc[-21]／iloc[-61]（相隔 20／60 日），兩者略有差異。",
+  "read": "≥ 80 為領漲股（題材精選五因子門檻）；< 50 落後大盤。",
+  "code": "main.QuickAnalyzer.analyze_stock（v4.5.19 相對強度）／signal_backtest._rs_asof"
+ },
+ "rs_rank": {
+  "title": "RS 同儕排名",
+  "what": "這檔 60 日報酬在本次掃描全部股票中的百分位（0～100）。",
+  "how": "掃描時對所有股票的 60 日報酬做 rank(pct=True) × 100；只有批次掃描才有，單檔分析時沒有。",
+  "read": "和「RS 相對強度」不同：一個比大盤、一個比同儕。",
+  "code": "trend_scanner（rs_rank_60d）"
+ },
+ "ind.kd": {
+  "title": "KD 指標",
+  "what": "隨機指標，看短線超買超賣。",
+  "how": "RSV ＝ (收盤 − 9 日最低) ÷ (9 日最高 − 9 日最低) × 100；K ＝ RSV 的 1/3 平滑；D ＝ K 的 1/3 平滑。",
+  "read": "K > 80 超買、< 20 超賣；K 上穿 D 為黃金交叉。圖表僅顯示，不參與評分。",
+  "code": "analyzers.calculate_kd（n=9, 3, 3）"
+ },
+ "ind.rsi": {
+  "title": "RSI 14",
+  "what": "相對強弱指標。",
+  "how": "Wilder 平滑（alpha＝1/14）的平均漲幅 ÷ 平均跌幅換算 0～100；全專案統一用 wilder_rsi。",
+  "read": "> 70 偏熱、< 30 偏冷；引擎的過熱門檻是 RSI > 85。",
+  "code": "analyzers.wilder_rsi"
+ },
+ "ind.macd": {
+  "title": "MACD（12, 26, 9）",
+  "what": "趨勢動能指標。",
+  "how": "DIF ＝ EMA12 − EMA26；MACD（訊號線）＝ DIF 的 EMA9；柱狀體 ＝ DIF − MACD。背離偵測用近 20 日價格與柱狀體的簡化比較。",
+  "read": "DIF 上穿 MACD 偏多；價創高但柱狀體沒創高為頂背離。",
+  "code": "analyzers.calculate_macd／main.QuickAnalyzer._technical_analysis"
+ },
+ "ind.ma": {
+  "title": "均線 MA5／MA20",
+  "what": "收盤價的簡單移動平均。",
+  "how": "MA5＝5 日收盤平均、MA20＝20 日收盤平均。",
+  "read": "價在 MA20 之上且 MA20 上彎為多方結構。",
+  "code": "analyzers.calculate_sma"
+ },
+ "theme.momentum": {
+  "title": "題材動能",
+  "what": "題材成分股在回看期間（1／5／20 日）的平均漲跌幅。",
+  "how": "已掃描成分股的 close[-1] ÷ close[-1-n] − 1 取平均（個股自身漲跌幅，非超額報酬）。只供顯示，不參與評分。",
+  "read": "正＝紅、負＝綠；比較題材強弱用。",
+  "code": "webui/theme_scan.aggregate"
+ },
+ "theme.inst_net": {
+  "title": "法人淨買指標",
+  "what": "題材內法人偏買或偏賣（−100～+100）。",
+  "how": "有法人資料的成分股中，近 5 日三大法人合計 > 0 的比例 r，換算 (2r − 1) × 100；都沒資料時為 0。",
+  "read": "> 20 法人同步買、< −20 法人反向賣。",
+  "code": "webui/theme_scan.aggregate"
+ },
+ "theme.diverge": {
+  "title": "題材背離",
+  "what": "價格方向與法人方向相反。",
+  "how": "(動能 > 0 且 法人淨買 < −20) 或 (動能 < 0 且 法人淨買 > 20)。",
+  "read": "漲但法人賣要小心；跌但法人買可留意。",
+  "code": "webui/theme_scan.aggregate"
+ },
+ "theme.five": {
+  "title": "今日精選五因子",
+  "what": "題材成分股中同時符合五個條件的股票。",
+  "how": "① 今日報告評級 A／B ② RS 相對強度 ≥ 80 ③ 近 5 日法人淨買 > 0 且外資或投信連買 ≥ 2 天 ④ 量比（÷ 5 日均量）≥ 1.2 ⑤ |20 日乖離| ≤ 15% 且非個股背離。全中者依綜合分排序取前 10；中 4 項列為觀察名單。",
+  "read": "綜合分只用於排序，不寫回、不影響任何評分。",
+  "code": "webui/theme_scan.picks"
+ },
+ "theme.strong_ratio": {
+  "title": "強勢比例",
+  "what": "題材內今日報告評級 A／B 的比例。",
+  "how": "A／B 家數 ÷ 已掃描家數。",
+  "read": "比例越高，題材越有主流股。",
+  "code": "webui/theme_scan.aggregate"
+ },
+ "ai.provider": {
+  "title": "AI 供應商與模型",
+  "what": "用哪個 AI（Claude／ChatGPT）判讀這份報告。",
+  "how": "由本機 CLI 執行；模型留空＝CLI 預設。判讀內容以報告快照為準，記錄使用的快照版本。",
+  "read": "同一份報告可換另一家 AI 交叉檢查。",
+  "code": "webui/ai_bridge.interpret／ai_interpreter"
+ },
+ "ai.mode": {
+  "title": "AI 模式",
+  "what": "判讀的深度與重點。",
+  "how": "完整判讀（full）／風險檢查（risk）／簡短摘要（brief），對應不同提示詞。",
+  "read": "日常看「簡短摘要」，要下單前看「完整判讀」。",
+  "code": "ai_interpreter.MODES／build_prompt"
+ },
+ "ai.web": {
+  "title": "網路搜尋",
+  "what": "讓 AI 搜尋這檔股票與題材的近期新聞。",
+  "how": "供應商支援時才啟用（web_capability）；搜尋範圍限定在股票名稱、題材與分析期間；啟用時逾時較長。",
+  "read": "新聞只當參考，評級仍以報告為準。",
+  "code": "webui/ai_bridge.interpret"
+ },
+ "ai.history": {
+  "title": "納入區間變化",
+  "what": "把上一次分析以來的變化（評級、分數、價格等）一起交給 AI。",
+  "how": "build_history_context 依上次分析日計算區間變化，必要時附上前一次的判讀。",
+  "read": "可以看出「這段期間發生了什麼」。",
+  "code": "webui/ai_bridge.interpret／build_history_context"
+ },
+ "bt.entry": {
+  "title": "進場規則",
+  "what": "什麼時候買。",
+  "how": "第 i 天收盤的評級（只用當天以前的資料重算）為 A（或 A／B）→ 第 i+1 天開盤買進。開盤即漲停（開盤 ÷ 前收 − 1 ≥ 9.5%）買不到，順延到下一個交易日開盤。一檔同時只有一個部位，不加碼、不放空。",
+  "read": "A 級較稀缺、樣本少；A 或 B 樣本較多但品質較雜。",
+  "code": "backtest_v2/engine.simulate"
+ },
+ "bt.exit_rules": {
+  "title": "出場規則",
+  "what": "什麼時候賣。可複選，每條規則各自用同一套進場訊號模擬，並排比較。",
+  "how": "所有規則都在收盤判斷、隔日開盤成交；開盤即跌停賣不掉順延。回測結束仍持有則以最後一天收盤平倉（出場原因「回測結束平倉」）。因為一檔只有一個部位，不同出場規則出場時間不同，之後接到的進場訊號也可能不同。",
+  "read": "比較「每筆期望值」與「平均回吐」：找出抱得住又守得住的規則。",
+  "code": "backtest_v2/exit_rules.py"
+ },
+ "bt.exit.fixed": {
+  "title": "固定持有 N 日",
+  "what": "最單純的基準規則。",
+  "how": "進場當天算第 1 天，持有滿 N 天的收盤出訊號，隔日開盤賣（持有 N 個交易日）。",
+  "read": "其他規則應該要比它好才有意義。",
+  "code": "backtest_v2/exit_rules.evaluate（fixed）"
+ },
+ "bt.exit.sell_signal": {
+  "title": "現行賣訊（urgent）",
+  "what": "用正式系統的 check_sell_signal，只有 urgent 級才出場。",
+  "how": "urgent 包含：三盤跌破、頭部形態確立。warning 級（跌破 MA20×0.98、過熱、法人連賣等）不出場。注意：移動停利因讀 trailing_stop_data.json 欄位不符，從未觸發（見 docs/trailing_stop_bug.md）；回測照現況重現。",
+  "read": "可看出正式賣訊單獨使用時抱得多久、回吐多少。",
+  "code": "decision_engine.ThreeLayerEngine.check_sell_signal（回測只讀，不改正式邏輯）"
+ },
+ "bt.exit.tiered": {
+  "title": "分級出場",
+  "what": "預警先減碼、確認再出清。",
+  "how": "任一勾選的「預警」成立 → 賣出剩餘部位的指定比例（預設 50%，每筆交易只減一次）；任一勾選的「確認」成立 → 出清。成本只對賣掉的股數收，合計仍是一個來回。",
+  "read": "用來降低回吐，但可能太早下車；和 ATR 吊燈比較。",
+  "code": "backtest_v2/exit_rules.evaluate（tiered）"
+ },
+ "bt.exit.chandelier": {
+  "title": "ATR 吊燈停利",
+  "what": "從持有期最高收盤往下 k 倍 ATR 設停利線。",
+  "how": "收盤 < 持有期最高收盤 − k × ATR14（ATR＝14 日真實波幅簡單平均）→ 出場。預設 k＝3。",
+  "read": "k 越大越能抱住趨勢，但回吐越多。",
+  "code": "backtest_v2/exit_rules.evaluate（chandelier）"
+ },
+ "bt.exit.grade_drop": {
+  "title": "評級降到 C 以下",
+  "what": "進場後評級轉弱就出場。",
+  "how": "當天評級不是 A 或 B（即 C、WAIT、SKIP、X、SELL）→ 出場。",
+  "read": "規格寫「降到 C/R」，R 是否指 R 軌待確認；目前解讀為 C 以下所有等級。",
+  "code": "backtest_v2/exit_rules.evaluate（grade_drop）",
+  "pending": true
+ },
+ "bt.exit.time_stop": {
+  "title": "時間停損",
+  "what": "N 天內沒漲離成本區就出場。",
+  "how": "持有滿 N 天（預設 10）那天，若持有期最高收盤仍 < 進場價 + 1 × 進場時 ATR → 出場；過了第 N 天就不再檢查（之後只靠回測結束平倉）。「成本區＝進場價 + 1 ATR」是本回測的定義。",
+  "read": "避免資金卡在不動的股票；單獨使用時可能抱很久。",
+  "code": "backtest_v2/exit_rules.evaluate（time_stop）",
+  "pending": true
+ },
+ "bt.tiered.warnings": {
+  "title": "預警訊號（減碼）",
+  "what": "趨勢可能轉弱的早期訊號，每個可單獨開關。",
+  "how": "任一勾選者成立就減碼一次。",
+  "read": "勾越多越敏感、越早減碼。",
+  "code": "backtest_v2/exit_rules.WARNINGS"
+ },
+ "bt.tiered.confirms": {
+  "title": "確認訊號（出清）",
+  "what": "趨勢確定轉弱的訊號，每個可單獨開關。",
+  "how": "任一勾選者成立就出清剩餘部位。",
+  "read": "確認訊號優先於預警。",
+  "code": "backtest_v2/exit_rules.CONFIRMS"
+ },
+ "bt.w.atr2": {
+  "title": "預警：自高點回落 ≥ 2×ATR",
+  "what": "分級出場的預警訊號之一（觸發時減碼）。",
+  "how": "收盤 ≤ 持有期最高收盤 − 2 × ATR14。",
+  "read": "只在回測裡使用，不改正式賣訊。",
+  "code": "backtest_v2/exit_rules.w_atr2"
+ },
+ "bt.w.ma10": {
+  "title": "預警：收盤跌破 MA10",
+  "what": "分級出場的預警訊號之一（觸發時減碼）。",
+  "how": "收盤 < 10 日收盤均線。",
+  "read": "只在回測裡使用，不改正式賣訊。",
+  "code": "backtest_v2/exit_rules.w_ma10"
+ },
+ "bt.w.swing_low": {
+  "title": "預警：跌破前波低點",
+  "what": "分級出場的預警訊號之一（觸發時減碼）。",
+  "how": "收盤 < 最近一個已確認的波段低點（某日最低價低於左右各 2 天，第 j+2 天才算確認，避免偷看）。",
+  "read": "只在回測裡使用，不改正式賣訊。",
+  "code": "backtest_v2/exit_rules.w_swing_low"
+ },
+ "bt.w.black_candle": {
+  "title": "預警：高檔爆量長黑／長上影",
+  "what": "分級出場的預警訊號之一（觸發時減碼）。",
+  "how": "高檔：收盤 ≥ 60 日最高收盤 × 95%；爆量：量 ≥ 前 20 日均量 × 1.5；且長黑（收 < 開、實體 ≥ 全日振幅 60%）或長上影（上影 ≥ 實體 × 2 且 ≥ 振幅 50%）。",
+  "read": "只在回測裡使用，不改正式賣訊。",
+  "code": "backtest_v2/exit_rules.w_black_candle"
+ },
+ "bt.w.new_high_low_vol": {
+  "title": "預警：創高但量縮",
+  "what": "分級出場的預警訊號之一（觸發時減碼）。",
+  "how": "收盤創 20 日新高（高於前 20 日最高收盤），但量 < 前 20 日均量 × 0.8。",
+  "read": "只在回測裡使用，不改正式賣訊。",
+  "code": "backtest_v2/exit_rules.w_new_high_low_vol"
+ },
+ "bt.w.divergence": {
+  "title": "預警：RSI／MACD 頂背離",
+  "what": "分級出場的預警訊號之一（觸發時減碼）。",
+  "how": "引擎 technical.macd_divergence.bearish_divergence 成立；或收盤創 20 日新高、RSI14 卻比前 20 日最高 RSI 低 5 以上。",
+  "read": "只在回測裡使用，不改正式賣訊。",
+  "code": "backtest_v2/exit_rules.w_divergence"
+ },
+ "bt.w.trust_flip": {
+  "title": "預警：投信由買轉賣",
+  "what": "分級出場的預警訊號之一（觸發時減碼）。",
+  "how": "籌碼資料可信時，投信今日賣超、前一個有資料的交易日買超（chip_flow.trust_net，as_of 當日）。",
+  "read": "只在回測裡使用，不改正式賣訊。",
+  "code": "backtest_v2/exit_rules.w_trust_flip"
+ },
+ "bt.w.rs_drop": {
+  "title": "預警：RS 由 ≥80 掉到 <60",
+  "what": "分級出場的預警訊號之一（觸發時減碼）。",
+  "how": "持有期間 RS 相對強度曾 ≥ 80，今天 < 60。",
+  "read": "只在回測裡使用，不改正式賣訊。",
+  "code": "backtest_v2/exit_rules.w_rs_drop"
+ },
+ "bt.w.grade_ab": {
+  "title": "預警：評級由 A 降到 B 以下",
+  "what": "分級出場的預警訊號之一（觸發時減碼）。",
+  "how": "以 A 級進場，今天評級不是 A 或 B。",
+  "read": "只在回測裡使用，不改正式賣訊。",
+  "code": "backtest_v2/exit_rules.w_grade_ab"
+ },
+ "bt.c.ma20_2d": {
+  "title": "確認：收盤跌破 MA20 且 2 日未收回",
+  "what": "分級出場的確認訊號之一（觸發時出清）。",
+  "how": "連續 3 個收盤都在 MA20 之下（跌破當天＋之後 2 天都沒收回）。",
+  "read": "只在回測裡使用。",
+  "code": "backtest_v2/exit_rules.c_ma20_2d"
+ },
+ "bt.c.breakdown": {
+  "title": "確認：三盤跌破",
+  "what": "分級出場的確認訊號之一（觸發時出清）。",
+  "how": "當天 wave_analysis.breakdown_signal 偵測到三盤跌破（與正式 urgent 賣訊同源）。",
+  "read": "只在回測裡使用。",
+  "code": "backtest_v2/exit_rules.c_breakdown"
+ },
+ "bt.c.head": {
+  "title": "確認：頭部形態確立",
+  "what": "分級出場的確認訊號之一（觸發時出清）。",
+  "how": "當天 pattern_analysis 偵測到頭部形態且狀態為 CONFIRMED（與正式 urgent 賣訊同源）。",
+  "read": "只在回測裡使用。",
+  "code": "backtest_v2/exit_rules.c_head"
+ },
+ "bt.c.atr_stop": {
+  "title": "確認：ATR 停損跌破",
+  "what": "分級出場的確認訊號之一（觸發時出清）。",
+  "how": "收盤 < 進場價 − ATR_K_STOP（config，2.0）× 進場前一日的 ATR14。",
+  "read": "只在回測裡使用。",
+  "code": "backtest_v2/exit_rules.c_atr_stop"
+ },
+ "bt.cost": {
+  "title": "成本與成交",
+  "what": "每筆交易的真實成本，每筆只收一次。",
+  "how": "買進：成交價 ×（1 + 滑價）×（1 + 手續費 0.1425% × 折扣）；賣出：成交價 ×（1 − 滑價）×（1 − 手續費 × 折扣 − 證交稅 0.3%）。持有期間、減碼都不會重複收整個來回（舊版回測的錯誤已修正）。",
+  "read": "手續費折扣依你的券商填（如 0.28）；滑價建議 0.1%～0.3%。",
+  "code": "backtest_v2/costs.CostModel"
+ },
+ "bt.signals.cost": {
+  "title": "訊號統計的成本",
+  "what": "同 signal_backtest 的口徑。",
+  "how": "淨報酬 ＝ 毛報酬 − round-trip 成本率；成本率 ＝ 0.1425% × 2 × 折扣 + 0.3%（不含滑價）。",
+  "read": "與 CLI 版 signal_backtest 的數字可直接比較。",
+  "code": "signal_backtest.get_cost_rate"
+ },
+ "bt.split": {
+  "title": "過度擬合檢查（樣本內／外）",
+  "what": "把期間切成前後兩段分開看績效。",
+  "how": "以全部評級交易日的 70%（可選 60／80%）為切點；訊號日在切點前的交易算樣本內，之後算樣本外。",
+  "read": "兩段期望值方向一致才可信；樣本外明顯變差代表規則可能只適合過去。",
+  "code": "backtest_v2/metrics.split_date／split_trades"
+ },
+ "bt.grade_cache": {
+  "title": "評級快取",
+  "what": "逐日評級很花時間，算過的日子存起來重用。",
+  "how": "存在 backtest_results/v2_grade_cache/<代號>.json，以評分相關程式檔（decision_engine、analyzers、main、config 等）的大小與修改時間為版本；程式一改就整檔失效。改出場規則不需要重算評級。勾「重新計算評級」會忽略快取（例如剛補完籌碼資料時）。",
+  "read": "第一次跑一檔約 1 秒算 60 天；之後幾乎即時。",
+  "code": "backtest_v2/grades.grade_series"
+ },
+ "bt.sample": {
+  "title": "樣本數（筆數）",
+  "what": "交易或訊號的筆數。",
+  "how": "策略回測：一筆＝一次進場到出清（分批賣出仍算一筆）。訊號統計：一個訊號日＝一筆。",
+  "read": "少於 30 筆會提醒樣本不足，結果容易被單筆左右。",
+  "code": "backtest_v2/metrics.MIN_TRADES"
+ },
+ "bt.expectancy": {
+  "title": "每筆期望值",
+  "what": "平均每筆交易賺或賠多少（扣成本後）。",
+  "how": "所有交易淨報酬（%）的平均。單筆報酬＝賣出實收合計 ÷ 買進實付 − 1。",
+  "read": "> 0 才值得做；比勝率更重要。",
+  "code": "backtest_v2/metrics.trade_stats"
+ },
+ "bt.win_rate": {
+  "title": "勝率（以交易計）",
+  "what": "賺錢的交易佔幾成。",
+  "how": "淨報酬 > 0 的筆數 ÷ 總筆數（以交易計，不是以天數計）。",
+  "read": "勝率低但期望值高（大賺小賠）也可以是好策略。",
+  "code": "backtest_v2/metrics.trade_stats"
+ },
+ "bt.profit_factor": {
+  "title": "獲利因子",
+  "what": "賺的總和是賠的總和的幾倍。",
+  "how": "所有獲利交易報酬加總 ÷ |所有虧損交易報酬加總|；沒有虧損時顯示 ∞。",
+  "read": "> 1.5 不錯、< 1 代表賠錢。",
+  "code": "backtest_v2/metrics.trade_stats"
+ },
+ "bt.max_drawdown": {
+  "title": "最大回撤",
+  "what": "資金曲線從高點最多掉了多少。",
+  "how": "每日淨值相對歷史最高淨值的最大跌幅（%）。單檔：全額投入的淨值；多檔：等權子帳戶平均淨值；組合：真實帳戶淨值。",
+  "read": "要能承受這個跌幅才適合用這個規則。",
+  "code": "backtest_v2/metrics.equity_stats"
+ },
+ "bt.annual_return": {
+  "title": "年化報酬",
+  "what": "換算成每年的複利報酬。",
+  "how": "(期末淨值 ÷ 期初淨值)^(1 ÷ 年數) − 1，年數＝日曆天 ÷ 365.25。",
+  "read": "要和下面的買入持有比較。",
+  "code": "backtest_v2/metrics.equity_stats"
+ },
+ "bt.buy_hold": {
+  "title": "買入持有對照",
+  "what": "同一期間一直抱著的結果。",
+  "how": "同一份還原權值日線、同樣成本：區間第一天開盤買進、最後一天收盤賣出（舊版用不同價格基準的錯誤已修正）。多檔為等權平均。",
+  "read": "策略跑輸買入持有時，要看它是否換到較小的回撤。",
+  "code": "backtest_v2/engine.simulate（buy_hold）"
+ },
+ "bt.avg_hold": {
+  "title": "平均持有天數",
+  "what": "每筆交易平均抱幾個交易日。",
+  "how": "出清那天的交易日序 − 進場那天的交易日序。",
+  "read": "太短代表常被洗出場；太長代表資金效率低。",
+  "code": "backtest_v2/engine.Position.record"
+ },
+ "bt.giveback": {
+  "title": "獲利回吐",
+  "what": "從持有期最高點吐回多少才出場。",
+  "how": "(持有期最高收盤 − 平均出場價) ÷ 進場價 × 100%，最小為 0。持有期＝進場日到出場前一日的收盤。",
+  "read": "越小代表出場越接近高點。",
+  "code": "backtest_v2/engine.Position.record"
+ },
+ "bt.mfe": {
+  "title": "最大順勢（MFE）",
+  "what": "持有期間最多曾經賺到多少。",
+  "how": "持有期間最高價 ÷ 進場價 − 1（不含成本；持有期＝進場日到出場前一日）。",
+  "read": "MFE 大但最後報酬小 → 出場太晚，回吐太多。",
+  "code": "backtest_v2/engine.Position.record"
+ },
+ "bt.mae": {
+  "title": "最大逆勢（MAE）",
+  "what": "持有期間最多曾經賠到多少。",
+  "how": "持有期間最低價 ÷ 進場價 − 1（不含成本）。",
+  "read": "可用來設定合理的停損距離。",
+  "code": "backtest_v2/engine.Position.record"
+ },
+ "bt.trade_ret": {
+  "title": "單筆報酬",
+  "what": "這筆交易扣成本後的報酬。",
+  "how": "賣出實收合計 ÷ 買進實付 − 1（含手續費、證交稅、滑價；分批賣出依股數合計）。",
+  "read": "正＝紅、負＝綠。",
+  "code": "backtest_v2/engine.Position.record"
+ },
+ "bt.exit_reason": {
+  "title": "出場原因",
+  "what": "這筆交易是被哪條規則賣掉的。",
+  "how": "最後一次賣出的原因；分級出場若先減碼，另列減碼原因。",
+  "read": "某個原因出現特別多，代表那條規則主導結果。",
+  "code": "backtest_v2/exit_rules.evaluate"
+ },
+ "bt.exit_compare": {
+  "title": "出場規則比較",
+  "what": "同一套進場訊號，套用不同出場規則的結果。",
+  "how": "每列是一條規則的完整模擬；「最佳」＝每筆期望值最高者。",
+  "read": "樣本少時「最佳」不可靠，搭配樣本內／外一起看。",
+  "code": "webui/backtest_v2_bridge.run_strategy"
+ },
+ "bt.equity": {
+  "title": "資金曲線",
+  "what": "累積報酬隨時間的變化。",
+  "how": "每日收盤時：現金 + 持股 × 收盤價（不扣未來賣出成本；出場那天才扣）。多檔為等權子帳戶平均；虛線為買入持有或基準。點圖例可隱藏／顯示。",
+  "read": "曲線平穩向上最好；與基準比較超額報酬。",
+  "code": "backtest_v2/engine.simulate／portfolio.run"
+ },
+ "bt.drawdown_chart": {
+  "title": "回撤圖",
+  "what": "每天離歷史高點有多遠。",
+  "how": "每日淨值 ÷ 歷史最高淨值 − 1。",
+  "read": "回撤又深又久的規則不容易執行。",
+  "code": "backtest_v2/metrics.drawdown"
+ },
+ "bt.markers": {
+  "title": "買賣點",
+  "what": "在 K 線上標出每筆交易的進出點。",
+  "how": "▲ 買＝評級進場那天的開盤；● 減＝預警減碼；▼ 賣＝出清。價格為還原權值日線。",
+  "read": "看出場是否太早或太晚。",
+  "code": "backtest_v2/engine.simulate（markers）"
+ },
+ "bt.limit": {
+  "title": "漲跌停順延",
+  "what": "漲停買不到、跌停賣不掉。",
+  "how": "開盤 ÷ 前一日收盤 − 1 ≥ 9.5% 視為漲停鎖住、≤ −9.5% 視為跌停鎖住，委託順延到下一個交易日開盤。用還原權值價格，除權息當天可能有誤差。",
+  "read": "順延次數多代表訊號常出現在急漲急跌時。",
+  "code": "backtest_v2/engine.limit_up／limit_down"
+ },
+ "bt.total_return": {
+  "title": "總報酬",
+  "what": "整段期間的報酬。",
+  "how": "期末淨值 ÷ 期初淨值 − 1。",
+  "read": "與基準比較。",
+  "code": "backtest_v2/metrics.equity_stats"
+ },
+ "bt.sharpe": {
+  "title": "夏普值",
+  "what": "每承擔一單位波動換到多少超額報酬。",
+  "how": "日報酬扣掉（台灣無風險利率 ÷ 252）後的平均 ÷ 標準差 × √252；無風險利率用 config.RISK_FREE_RATE_TW（1.6%，不連網）。舊版用美國 10 年期公債 4.5% 的錯誤已修正。",
+  "read": "> 1 不錯。",
+  "code": "backtest_v2/metrics.equity_stats"
+ },
+ "bt.portfolio.sizing": {
+  "title": "組合部位管理",
+  "what": "一個真實帳戶怎麼分配資金。",
+  "how": "每天收盤收集候選（評級在進場規則內、未持有）：A 優先 → 同級方向分高者優先 → 代號；隔日開盤依序呼叫 portfolio_engine.evaluate_new_position 決定部位（ATR 風險預算、regime 總曝險、題材集中度、相關性，取最嚴者），不超過現金、不融資、整數股、不加碼。",
+  "read": "「拒絕」次數多代表曝險上限常常卡住。",
+  "code": "backtest_v2/portfolio.run／portfolio_engine.evaluate_new_position"
+ },
+ "bt.portfolio.benchmark": {
+  "title": "對照基準",
+  "what": "組合的比較對象。",
+  "how": "0050：同期間第一天開盤買、最後一天收盤賣，含同樣成本；加權指數：收盤指數換算，無法交易所以不計成本。",
+  "read": "策略要贏基準才有意義。",
+  "code": "webui/backtest_v2_bridge.run_portfolio"
+ },
+ "bt.signals.holds": {
+  "title": "持有天數",
+  "what": "訊號出現後持有幾天來計算報酬。",
+  "how": "訊號日收盤 → 隔日開盤進場 → 第 N 個交易日後的收盤出場（同 signal_backtest）。只統計「最長持有天數也有資料」的訊號日。",
+  "read": "5／10／20 日一起看，找出評級最有效的持有期間。",
+  "code": "backtest_v2/signal_stats.samples"
+ },
+ "bt.signals.groups": {
+  "title": "評級分組",
+  "what": "訊號統計的分組。",
+  "how": "A／B／C／SELL＝當天評級；R＝R 軌 r_signal 為 R-TRADE 的日子（與評級獨立，同一天可同時算 C 與 R）。",
+  "read": "評級有鑑別度時應該 A > B > C，SELL 為負。",
+  "code": "backtest_v2/signal_stats"
+ },
+ "bt.signals.win_rate": {
+  "title": "訊號勝率",
+  "what": "持有 N 日後淨報酬 > 0 的比例。",
+  "how": "淨報酬 > 0 的訊號數 ÷ 訊號數（signal_backtest._stats）。",
+  "read": "搭配期望值一起看。",
+  "code": "signal_backtest._stats"
+ },
+ "bt.signals.expectancy": {
+  "title": "訊號期望值",
+  "what": "持有 N 日的平均淨報酬（%）。",
+  "how": "(第 i+1+N 日收盤 ÷ 第 i+1 日開盤 − 1) × 100 − 成本率，再取平均（signal_backtest._stats）。",
+  "read": "A 的期望值應明顯高於 B、C。",
+  "code": "signal_backtest._stats"
+ },
+ "bt.signals.table": {
+  "title": "評級 × 持有期",
+  "what": "每個評級在不同持有天數下的勝率與期望值。",
+  "how": "逐日評級與 signal_backtest.run_symbol 同一套防前視切片；報酬公式相同（已用 2330 驗證 50 個交易日評級與報酬完全一致）。",
+  "read": "少於 30 筆標 ⚠，不要過度解讀。",
+  "code": "backtest_v2/signal_stats.summarize"
+ },
+ "bt.signals.R": {
+  "title": "R 軌訊號",
+  "what": "超跌反彈軌（R-TRADE）的統計。",
+  "how": "R 軌只在盤整盤出 R-TRADE；原設計出場為 10 個交易日，這裡一樣用 5／10／20 日比較。",
+  "read": "與 A/B/C 分開評估。",
+  "code": "r_track.evaluate_r_track"
+ },
+ "bt.signals.trigger": {
+  "title": "A 級觸發原因拆解",
+  "what": "A 級訊號是被哪種因子觸發的。",
+  "how": "依 signal_backtest 觸發分解的標籤（三盤突破、D55突破、D20突破、VP05、法人連買、超跌反彈、形成中、頭肩底、W底）順序，取第一個出現在 triggers 的標籤為「主要觸發原因」，都沒有則為「其他」。",
+  "read": "某類觸發期望值為負，代表那個因子可能該降權。",
+  "code": "backtest_v2/signal_stats.main_trigger"
+ }
+}

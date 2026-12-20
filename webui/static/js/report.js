@@ -1,4 +1,6 @@
 // 完整報告：01～08 區塊全部取自 build_verdict（單一真相源，前端不重算任何分數）
+import { chgFmt } from './core.js';
+import { info } from './help.js';
 import { h, call, runJob, state, on, toast, num, price, dirClass, signed, ring, gradeColor, ICONS, goto,
          confirmBox } from './core.js';
 import { createAIPanel } from './ai_panel.js';
@@ -15,9 +17,10 @@ export function init(root) {
   R.title = h('h1', {});
   R.addBtn = h('button', { class: 'btn', onclick: addToWatchlist }, '加入自選');
   R.rerunBtn = h('button', { class: 'btnp', onclick: () => run(true) }, '重新分析');
+  R.modeTag = h('span', { class: 'modetag hidden', role: 'status', 'aria-live': 'polite' });
   root.append(h('header', { class: 'ph' },
     h('div', { style: { marginRight: 'auto' } }, R.crumb, R.title),
-    h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: '10px' } },
+    h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: '10px', alignItems: 'center' } }, R.modeTag,
       h('button', { class: 'btn', onclick: () => goto('overview') }, '返回總覽'), R.addBtn, R.rerunBtn)));
   R.priceLine = h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: '12px', alignItems: 'center', fontSize: '13px', color: '#7F9BC2' } });
   root.append(R.priceLine);
@@ -112,9 +115,36 @@ async function run(manual) {
   }
 }
 
+// ── 快速版 → 完整版（背景升級，完成後依快照通知更新畫面）──────────────────────
+const upgrading = new Set();
+function setModeTag(sn) {
+  const sym = state.symbol;
+  const t = R.modeTag;
+  t.classList.remove('hidden', 'on', 'busy');
+  if (upgrading.has(sym)) { t.classList.add('busy'); t.textContent = '升級中…'; t.title = '背景執行完整分析（含基本面、風險、策略），完成後自動更新'; }
+  else if (sn && sn.mode === 'full') { t.classList.add('on'); t.textContent = '完整版'; t.title = `完整版報告 · ${sn.stamp}`; }
+  else if (sn) { t.textContent = '快速版'; t.title = '批次分析產生的快速版（不含基本面、風險、策略）；評級與分數與完整版相同'; }
+  else t.classList.add('hidden');
+}
+async function upgrade(sym) {
+  if (upgrading.has(sym)) return;
+  upgrading.add(sym);
+  setModeTag(null);
+  try {
+    const p = await runJob('start_upgrade_report', [sym]);
+    if (accept(p) && state.symbol === sym && running !== sym) render(p);
+  } catch (e) {
+    if (state.symbol === sym) toast(`${sym} 升級完整版失敗：${e.message}（目前顯示快速版）`, 'warn', 8000);
+  } finally {
+    upgrading.delete(sym);
+    const cur = state.analyses[state.symbol];
+    setModeTag(cur && cur.snapshot);
+  }
+}
+
 // ── 區塊 ─────────────────────────────────────────────────────────────
 const sec = (no, title, en, ...body) => h('section', { class: 'cy', style: { display: 'flex', flexDirection: 'column', gap: '14px' } },
-  h('div', { class: 'sechead' }, h('span', { class: 'secno' }, no), h('h3', { class: 'st lg' }, `${title} `, h('span', { class: 'tag' }, `// ${en}`))), ...body);
+  h('div', { class: 'sechead' }, h('span', { class: 'secno' }, no), h('h3', { class: 'st lg' }, `${title} `, h('span', { class: 'tag' }, `// ${en}`)), info(`rep.${no}`, title)), ...body);
 const pair = (a, b) => { a.style.flex = '1'; b.style.flex = '1'; return pair2(a, b); };
 const pair2 = (a, b) => h('div', { class: 'row' }, h('div', { style: { flex: '1 1 360px', minWidth: 0, display: 'flex', flexDirection: 'column' } }, a),
   h('div', { style: { flex: '1 1 360px', minWidth: 0, display: 'flex', flexDirection: 'column' } }, b));
@@ -134,14 +164,13 @@ function render(p) {
   R.status.innerHTML = '';
   const sn = p.snapshot || {};
   const banner = staleBanner(sn, () => run(true));
-  const scanNote = sn.mode === 'scan' ? h('div', { class: 'banner', role: 'status', style: { borderColor: '#1B4C8A' } },
-    h('span', {}, `這份是 ${sn.stamp} 的快速版報告（批次分析，不含基本面、風險、策略），評級與分數與完整版相同。`),
-    h('button', { class: 'btn', style: { height: '32px', marginLeft: 'auto' }, onclick: () => run(true) }, '產生完整版（覆蓋今日報告）')) : null;
-  if (banner || scanNote) { R.status.className = ''; R.status.append(...[banner, scanNote].filter(Boolean)); }
+  if (banner) { R.status.className = ''; R.status.append(banner); }
+  setModeTag(sn);
+  if (sn.mode === 'scan' && sn.is_today && !sn.stale) upgrade(p.symbol);
   R.priceLine.innerHTML = '';
   R.priceLine.append(
     h('span', { class: 'mono', style: { fontSize: '22px', color: '#DCEBFF' } }, price(p.current_price)),
-    h('span', { class: `mono ${dirClass(p.price_change)}` }, `${p.price_change > 0 ? '▲' : p.price_change < 0 ? '▼' : ''} ${price(Math.abs(p.price_change ?? 0))} · ${num(Math.abs(p.price_change_pct ?? 0), 2)}%`),
+    h('span', { class: `mono ${chgFmt(p.price_change).cls}` }, `${chgFmt(p.price_change).text.split(' ')[0]} ${price(Math.abs(p.price_change ?? 0))} · ${num(Math.abs(p.price_change_pct ?? 0), 2)}%`),
     h('span', {}, `｜籌碼資料：截至 ${fmtDate(lastChip?.date)}`),
     h('span', {}, `｜資料基準：${dday(v.data_date)}`),
     h('span', { title: `快照版本 v${sn.version || '—'}` }, `｜${reportNote(sn)}`));
@@ -258,9 +287,9 @@ function block05(v) {
 
 function block06(v, p) {
   const cs = v.chip_summary || {};
-  const days = d => (typeof d !== 'number' || d === 0 ? '—' : `連 ${Math.abs(d)} 日${d > 0 ? '買' : '賣'}超`);
+  const days = d => (typeof d !== 'number' || d === 0 ? h('span', { class: 'flat' }, '—') : h('span', { class: d > 0 ? 'up' : 'down' }, `連 ${Math.abs(d)} 日${d > 0 ? '買' : '賣'}超`));
   const rows = (v.chip_detail || []);
-  const td = (val, sign = true) => h('td', { class: `mono ${dirClass(val)}`, style: { textAlign: 'right' } }, val == null ? '—' : (sign ? signed(val) : num(val)));
+  const td = val => { const f = chgFmt(val, { dec: 0, style: 'sign' }); return h('td', { class: `mono ${f.cls}`, style: { textAlign: 'right' } }, f.text); };
   const body = h('tbody', {}, ...rows.map(d => d.is_missing
     ? h('tr', {}, h('th', { scope: 'row', class: 'mono', style: { textAlign: 'left', fontWeight: 500 } }, fmtDate(d.date)),
         h('td', { colspan: 4, style: { color: '#FBBF24', fontSize: '12px' } }, '資料缺漏（已排除於連買計算）'))
@@ -271,8 +300,8 @@ function block06(v, p) {
       h('thead', {}, h('tr', {}, ...['日期', '外資', '投信', '自營', '合計'].map((t, i) =>
         h('th', { scope: 'col', style: { width: i ? '21%' : '16%', textAlign: i ? 'right' : 'left' } }, t)))),
       rows.length ? body : h('tbody', {}, h('tr', {}, h('td', { colspan: 5, class: 'empty' }, '無籌碼資料'))))),
-    h('div', { class: 'note' }, `外資 ${days(cs.foreign_days)} · 投信 ${days(cs.trust_days)} · 單位：張`
-      + (cs.reliable === false ? ` · 資料不完整（缺 ${(cs.missing_dates || []).length} 日）` : '')),
+    h('div', { class: 'note' }, '外資 ', days(cs.foreign_days), ' · 投信 ', days(cs.trust_days), ' · 單位：張',
+      cs.reliable === false ? ` · 資料不完整（缺 ${(cs.missing_dates || []).length} 日）` : ''),
     p.chip_line ? h('div', { class: 'note' }, p.chip_line, h('br'), '※ 法人均價（≈）為當日收盤價近似，非真實逐筆成交均價') : null);
 }
 
@@ -284,7 +313,8 @@ function block07(v) {
   const add = (state_, label, val) => items.push({ s: state_, label, val });
   if (ev.pth != null) add(ev.pth >= 0.9 ? 'ok' : 'info', 'PTH 52 週高', `${num(ev.pth, 3)}（距 52 週高 ${signed(ev.dist_from_high, 1)}%）`);
   else add('info', 'PTH 52 週高', '—');
-  add('info', 'RS 同儕排名', ev.rs_rank != null ? num(ev.rs_rank, 0) : num(ev.rs_score, 0));
+  add('info', h('span', { class: 'withinfo' }, 'RS 相對強度', info('rs', 'RS 相對強度')), ev.rs_score != null ? num(ev.rs_score, 0) : '—');
+  if (ev.rs_rank != null) add('info', h('span', { class: 'withinfo' }, 'RS 同儕排名', info('rs_rank', 'RS 同儕排名')), num(ev.rs_rank, 0));
   const trig = ev.triggers || [];
   add(trig.length ? 'ok' : 'no', '突破觸發', trig.length ? trig.slice(0, 3).join('；') : '無');
   add(tf.short_swing ? 'ok' : 'no', '短波段條件', tf.short_swing ? '成立' : '未成立');

@@ -1,7 +1,9 @@
 // 個股快速檢視彈窗（題材雷達各頁共用）
 // 報告內容一律讀共用快照；K 線、量能、指標標籤只供顯示，不參與評分。
+import { chgFmt } from './core.js';
+import { info } from './help.js';
 import { h, call, runJob, state, on, toast, num, price, pctText, dirClass, badge, goto, setSymbol } from './core.js';
-import { priceChart } from './charts.js';
+import { priceChart, resetButton } from './charts.js';
 import { loadWatchlist } from './data.js';
 import { accept, staleBanner } from './snapshot.js';
 
@@ -11,6 +13,7 @@ const chip = (text, title) => h('span', { class: 'tchip', title: title || null }
 
 export function closeStock() {
   if (!cur) return;
+  if (cur.chart) cur.chart.destroy();          // 釋放圖表，避免重複開啟累積
   cur.bg.remove();
   document.removeEventListener('keydown', cur.onKey);
   cur = null;
@@ -31,6 +34,7 @@ export async function openStock(sym, { onChanged } = {}) {
   const head = h('div', { style: { display: 'flex', alignItems: 'flex-end', gap: '14px', flexWrap: 'wrap' } });
   const themesRow = h('div', { style: { display: 'flex', gap: '6px', flexWrap: 'wrap', alignItems: 'center' } });
   const chartEl = h('div', { style: { height: '260px', position: 'relative' } });
+  const resetSlot = h('span', {});
   const chartMsg = h('div', { class: 'busy', style: { position: 'absolute', inset: 0, justifyContent: 'center' } }, h('span', { class: 'spinner' }), '載入 K 線…');
   const tags = h('div', { style: { display: 'flex', gap: '6px', flexWrap: 'wrap' } });
   const snapBox = h('div', {});
@@ -38,7 +42,7 @@ export async function openStock(sym, { onChanged } = {}) {
   box.append(head, themesRow, h('div', { style: { position: 'relative' } }, chartEl, chartMsg),
     h('div', { class: 'legend' }, h('span', {}, h('span', { style: { color: '#FBBF24' } }, '●'), ' MA5'),
       h('span', {}, h('span', { style: { color: '#38E1FF' } }, '●'), ' MA20'), h('span', {}, '量（底部）'),
-      h('span', { style: { marginLeft: 'auto' } }, '日 K · 近 3 個月')), tags, snapBox, acts);
+      h('span', { style: { marginLeft: 'auto' } }, '日 K · 近 3 個月'), resetSlot), tags, snapBox, acts);
 
   let view = null, chartLast = null, busy = false;
 
@@ -66,7 +70,7 @@ export async function openStock(sym, { onChanged } = {}) {
     const sm = (view.snapshot && view.snapshot.summary) || {};
     tags.innerHTML = '';
     const rs = m.rs ?? sm.rs_score;
-    if (rs != null) tags.append(chip(`RS ${Math.round(rs)}`, '相對強弱分數（快照）'));
+    if (rs != null) { const c = chip(`RS 相對強度 ${Math.round(rs)}`, '相對加權指數的超額報酬換算 0～100（快照）'); c.append(info('rs', 'RS 相對強度')); tags.append(c); }
     if (chartLast && chartLast.k != null && chartLast.d != null) tags.append(chip(chartLast.k >= chartLast.d ? 'KD 多方（K≥D）' : 'KD 空方（K<D）', `K ${num(chartLast.k, 1)} / D ${num(chartLast.d, 1)}`));
     if (chartLast && chartLast.ma5 != null && chartLast.ma20 != null) {
       const bull = chartLast.close > chartLast.ma5 && chartLast.ma5 > chartLast.ma20;
@@ -76,7 +80,7 @@ export async function openStock(sym, { onChanged } = {}) {
     const vr = m.vol_ratio ?? sm.vol_ratio;
     if (vr != null) tags.append(chip(`量 ${vr >= 1 ? '+' : '−'}${num(Math.abs(vr - 1) * 100, 0)}%`, '今日量 ÷ 5 日均量'));
     if (m.cons_buy >= 2) tags.append(chip(`法人連買 ${m.cons_buy} 日`, '外資或投信連續買超天數（取較大者）'));
-    if (m.inst_ok && m.inst != null) tags.append(chip(`法人 5 日 ${m.inst > 0 ? '+' : ''}${num(m.inst, 0)} 張`));
+    if (m.inst_ok && m.inst != null) { const f = chgFmt(m.inst, { dec: 0, style: 'sign', unit: '張' }); const c = chip(`法人 5 日 ${f.text}`); c.classList.add(f.cls); tags.append(c); }
     const bias = m.bias ?? sm.bias_20_mr;
     if (bias != null) tags.append(chip(`乖離 ${bias > 0 ? '+' : ''}${num(bias, 1)}%`, '20 日乖離'));
     if (!tags.children.length) tags.append(h('span', { class: 'note' }, '尚無指標（題材掃描或分析後顯示）'));
@@ -154,7 +158,9 @@ export async function openStock(sym, { onChanged } = {}) {
     const d = await runJob('start_chart', [sym, 'D', '3M']);
     if (!cur || cur.sym !== sym) return;
     const c = priceChart(chartEl);
+    cur.chart = c;
     c.set(d);
+    resetSlot.append(resetButton(c));
     const lastV = a => (a && a.length ? a[a.length - 1].value : null);
     chartLast = d.last ? { ...d.last, ma5: lastV(d.ma5), ma20: lastV(d.ma20) } : null;
     chartMsg.remove();

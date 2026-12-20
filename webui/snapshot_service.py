@@ -326,20 +326,24 @@ def touch_legacy_refs(symbols, path=None):
 
 
 def ensure_snapshot(symbol, force=False, source='manual', mode=None, notify=True, path=None,
-                    _analyze=None):
+                    _analyze=None, require_full=False):
     """有今日有效快照且 force=False → 直接回傳；否則用與自選清單相同的分析流程重跑並寫入。
 
     mode：'scan' 或 'full'（預設依 source：題材掃描／自選／個股檢視＝scan，完整報告／手動＝full）。
     force=False 時，既有的今日快照若是 scan 模式、而呼叫端要 full，也視為有效（評級口徑相同）。
+    require_full=True：今日快照必須是完整版才算有效（完整報告頁自動把快速版升級成完整版）。
     _analyze：測試注入用，簽名同 _default_analyze。
     """
     symbol = str(symbol).strip()
     if source not in SOURCES or source == 'legacy':
         raise ValueError(f"未知的快照來源：{source}")
-    mode = mode or DEFAULT_MODE.get(source, 'scan')
+    mode = 'full' if require_full else (mode or DEFAULT_MODE.get(source, 'scan'))
+
+    def usable(cur):
+        return bool(cur and cur['valid_today'] and (not require_full or cur.get('mode') == 'full'))
     if not force:
         cur = get_snapshot(symbol, path=path)
-        if cur and cur['valid_today']:
+        if usable(cur):
             return cur
     with _flights_lock:
         fl = _flights.get(symbol)
@@ -350,11 +354,14 @@ def ensure_snapshot(symbol, force=False, source='manual', mode=None, notify=True
         fl.event.wait()
         if fl.error:
             raise fl.error
+        if not usable(fl.result) and require_full and not force:
+            # 等到的是別人跑的快速版 → 再升級一次（此時已無進行中的工作）
+            return ensure_snapshot(symbol, False, source, mode, notify, path, _analyze, require_full)
         return fl.result
     try:
         if not force:      # 取得鎖之後再檢查一次（前一個執行剛寫完）
             cur = get_snapshot(symbol, path=path)
-            if cur and cur['valid_today']:
+            if usable(cur):
                 fl.result = cur
                 return cur
         _runs[symbol] += 1

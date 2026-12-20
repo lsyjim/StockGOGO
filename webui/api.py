@@ -27,6 +27,7 @@ NAV = [
     {'key': 'report', 'label': '完整報告', 'enabled': True},
     {'key': 'backtest', 'label': '回測', 'enabled': True},
     {'key': 'order', 'label': '下單', 'enabled': True},
+    {'key': 'about', 'label': '關於／授權', 'enabled': True},
     {'key': 'signal_recall', 'label': '訊號驗證', 'enabled': False},
     {'key': 'correlation', 'label': '相關性分析', 'enabled': False},
     {'key': 'historical', 'label': '歷史分析報告', 'enabled': False},
@@ -102,6 +103,36 @@ class WebApi:
     def jobs_running(self):
         return self._jobs.running()
 
+    # ── 說明系統 ──────────────────────────────────────────────────────
+    @_api
+    def help_registry(self):
+        """webui/help/help.json：{key: {title, what, how, read, code, pending}}。"""
+        import json as _json
+        import os as _os
+        p = _os.path.join(_os.path.dirname(_os.path.abspath(__file__)), 'help', 'help.json')
+        with open(p, encoding='utf-8') as f:
+            data = _json.load(f)
+        return {k: v for k, v in data.items() if not k.startswith('_')}
+
+    # ── 前端錯誤紀錄、外部連結 ─────────────────────────────────────────────
+    @_api
+    def client_log(self, level, message):
+        """前端（圖表等）錯誤寫進 log（stdout；從 Finder 啟動時即 log/webui_YYYYMMDD.log）。"""
+        msg = str(message or '')[:4000]
+        print(f"[WebUI-JS][{str(level or 'info')[:10]}] {msg}")
+        return True
+
+    @_api
+    def open_external(self, url):
+        """外部連結一律用系統瀏覽器開啟，主視窗不跳離程式。只允許 http/https。"""
+        import webbrowser
+        from urllib.parse import urlparse
+        u = str(url or '').strip()
+        if urlparse(u).scheme not in ('http', 'https'):
+            raise ValueError('只能開啟 http／https 連結')
+        webbrowser.open(u, new=2)
+        return True
+
     # ── 行情／圖表 ────────────────────────────────────────────────────
     @_api
     def search(self, q):
@@ -156,6 +187,17 @@ class WebApi:
         source = source if source in snapshot_service.SOURCES and source != 'legacy' else 'report_page'
         mode = 'full' if force else None
         return self._ensure_job(symbol, source, force, mode, label=f'{symbol} 完整分析')
+
+    @_api
+    def start_upgrade_report(self, symbol):
+        """完整報告頁：今日快照是快速版時，背景升級成完整版（完成後推送 snapshot_updated）。"""
+        sym = str(symbol).strip()
+
+        def run(job):
+            job.update(f"{sym} 升級為完整版報告（含基本面、風險、策略）…")
+            snapshot_service.ensure_snapshot(sym, source='report_page', require_full=True)
+            return analysis.payload(snapshot_service.get_snapshot(sym, with_result=True))
+        return self._jobs.start('report', run, label=f'{sym} 升級完整版', exclusive_key=f'upgrade:{sym}')
 
     @_api
     def start_reanalyze(self, symbol, source='manual', mode=None):
@@ -428,6 +470,21 @@ class WebApi:
         slip = backtest_bridge.DEFAULT_SLIPPAGE if slippage in (None, '') else slippage
         return self._jobs.start('backtest', backtest_bridge.run, symbol, strategy, start, end, capital, slip,
                                 label=f'{symbol} {strategy} 回測')
+
+    # ── 回測 v2（用現有評級系統逐日回測）─────────────────────────────
+    @_api
+    def bt2_options(self):
+        from webui import backtest_v2_bridge
+        return backtest_v2_bridge.options()
+
+    @_api
+    def start_bt2(self, mode, cfg):
+        from webui import backtest_v2_bridge as B
+        fn = {'strategy': B.run_strategy, 'signals': B.run_signals, 'portfolio': B.run_portfolio}.get(mode)
+        if fn is None:
+            raise ValueError('未知的回測模式')
+        label = {'strategy': '策略回測', 'signals': '訊號統計', 'portfolio': '組合回測'}[mode]
+        return self._jobs.start('backtest', fn, dict(cfg or {}), label=label, exclusive_key='bt2')
 
     # ── 下單 ──────────────────────────────────────────────────────────
     @_api

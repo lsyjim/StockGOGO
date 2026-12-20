@@ -60,6 +60,10 @@ a { color: var(--cyan2); } a:hover { color: var(--cyan3); }
 .muted { color: var(--muted); }
 .sub { color: var(--text2); }
 .up { color: var(--up); } .down { color: var(--down); } .flat { color: var(--text2); }
+/* 漲跌／買賣超顏色要贏過表格、卡片的預設文字色（紅＝正、綠＝負、0＝中性） */
+.t td.up, .t th.up, .t td .up, .stat .v .up, .stat .v.up, .kv .up { color: var(--up); }
+.t td.down, .t th.down, .t td .down, .stat .v .down, .stat .v.down, .kv .down { color: var(--down); }
+.t td.flat, .t th.flat, .t td .flat, .stat .v .flat, .stat .v.flat, .kv .flat { color: var(--text2); }
 .hidden { display: none !important; }
 ::-webkit-scrollbar { width: 10px; height: 10px; }
 ::-webkit-scrollbar-track { background: #030b1a; }
@@ -313,3 +317,53 @@ details summary { cursor: pointer; color: var(--cyan2); }
 tr.addrow td { background: rgba(4,16,31,.5); }
 .stockmodal { width: min(860px, 94vw); gap: 14px; }
 .stockmodal .legend { margin-top: -6px; }
+.charterr { position: absolute; inset: 0; z-index: 6; display: flex; align-items: center; justify-content: center; gap: 12px; background: rgba(3,8,20,.82); color: #FF8A8A; font-size: 13px; }
+pre.notice { margin: 0; padding: 12px 14px; background: var(--well); border: 1px solid var(--line); font-family: var(--f-mono); font-size: 12px; color: var(--text2); white-space: pre-wrap; }
+.tchip.up { color: var(--up); } .tchip.down { color: var(--down); }
+.modetag { padding: 4px 10px; border: 1px solid var(--border); font-size: 12px; color: var(--text2); white-space: nowrap; }
+.modetag.on { border-color: #2FE0A0; color: #2FE0A0; }
+.modetag.busy { border-color: #38E1FF; color: #5FE6FF; }
+/* ── 說明 ⓘ（同 Backtest2-strategy 設計稿）── */
+.helpi { width: 20px; height: 20px; flex: 0 0 20px; border-radius: 50%; border: 1px solid #38E1FF; background: transparent; color: #5FE6FF;
+  font-family: Orbitron, var(--f-mono); font-size: 11px; font-weight: 700; line-height: 18px; padding: 0; margin-left: 6px; cursor: pointer; vertical-align: middle; display: inline-flex; align-items: center; justify-content: center; }
+.helpi:hover, .helpi[aria-expanded="true"] { background: rgba(56,225,255,.16); }
+.helpi:focus-visible { outline: 2px solid #5FE6FF; outline-offset: 2px; }
+.withinfo { display: inline-flex; align-items: center; }
+.helppop { position: fixed; z-index: 120; background: #061733; border: 1px solid #38E1FF; box-shadow: 0 10px 40px rgba(0,0,0,.55); padding: 14px 16px;
+  color: #DCEBFF; font-size: 13px; line-height: 1.65; max-height: 70vh; overflow: auto; outline: 0; text-align: left; font-weight: 400; letter-spacing: 0; }
+.helppop .hhead { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; font-size: 15px; }
+.helppop .hhead b { color: #fff; }
+.helppop .hx { margin-left: auto; border: 0; background: transparent; color: #7F9BC2; font-size: 14px; cursor: pointer; }
+.helppop .hx:hover { color: #fff; }
+.helppop .hsec { margin-top: 8px; }
+.helppop .hk { font-size: 11px; color: #5FE6FF; letter-spacing: 1px; }
+.helppop .hv { white-space: pre-wrap; }
+.helppop .hcode { margin-top: 10px; padding-top: 8px; border-top: 1px solid #12305A; font-size: 11px; color: #7F9BC2; word-break: break-all; }
+.helppop .hpend { font-size: 11px; padding: 1px 6px; border: 1px solid #FBBF24; color: #FBBF24; }
+.chartbox { position: relative; }
+/* ── 回測 v2 ── */
+.bt-tabs { display: flex; flex-wrap: wrap; gap: 4px; }
+.bt-tabs button { height: 42px; padding: 0 18px; border: 1px solid var(--border); background: #04101F; color: #DCEBFF; cursor: pointer; font-size: 14px; }
+.bt-tabs button[aria-selected="true"] { border-color: #38E1FF; background: #0B3A75; color: #fff; font-weight: 600; }
+.bt-wrap { display: flex; flex-wrap: wrap; gap: 18px; align-items: flex-start; }
+.bt-side { flex: 0 1 340px; min-width: 300px; }
+.bt-main { flex: 999 1 640px; min-width: 0; display: flex; flex-direction: column; gap: 14px; }
+.bt-h { font-size: 12px; color: #5FE6FF; letter-spacing: 1px; margin-bottom: 4px; display: flex; align-items: center; }
+.bt-rule { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 13px; color: #DCEBFF; padding: 6px 0; border-top: 1px solid #12305A; }
+.bt-rule input[type=checkbox] { width: 16px; height: 16px; accent-color: #1D4ED8; }
+.bt-rule .in { height: 28px; width: 64px; font-size: 12px; padding: 0 6px; }
+.bt-rule .pl { margin-left: auto; display: inline-flex; align-items: center; gap: 4px; color: #7F9BC2; font-size: 12px; }
+.bt-kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+.bt-kpis .cy { padding: 12px 14px; }
+.bt-kpis .k { font-size: 12px; color: #7F9BC2; display: flex; align-items: center; }
+.bt-kpis .v { font-family: var(--f-mono); font-size: 22px; margin-top: 4px; }
+.bt-kpis .s { font-size: 11px; color: #7F9BC2; margin-top: 2px; }
+@media (max-width: 1100px) { .bt-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.bt-best { font-size: 11px; padding: 1px 6px; border: 1px solid #2FE0A0; color: #2FE0A0; margin-left: 6px; }
+.bt-sel { background: rgba(29,78,216,.22); }
+.bt-lgd button { border: 0; background: transparent; color: #B9CCE8; cursor: pointer; font-size: 12px; display: inline-flex; align-items: center; gap: 6px; padding: 2px 4px; }
+.bt-lgd button[aria-pressed="false"] { opacity: .4; text-decoration: line-through; }
+.bt-lgd i { display: inline-block; width: 16px; height: 3px; }
+.bt-warn { border: 1px solid #FBBF24; background: rgba(251,191,36,.08); color: #FDE68A; padding: 10px 14px; font-size: 13px; line-height: 1.7; }
+.bt-sub { font-size: 12px; color: #7F9BC2; }
+.bt-bars { width: 100%; height: auto; display: block; }

@@ -1,5 +1,7 @@
 // 題材雷達 // THEME RADAR：總覽（熱圖＋精選股）／題材明細／四象限／排行與推薦
 // 題材層的動能、法人、背離等聚合數字只供顯示，不參與任何評分；評級／分數一律讀共用快照。
+import { chg, chgFmt } from './core.js';
+import { info, withInfo } from './help.js';
 import { h, call, runJob, waitJob, state, on, toast, num, price, pctText, dirClass, badge, confirmBox, promptBox,
          modal, goto, setSymbol, store } from './core.js';
 import { loadWatchlist, loadThemes, toneClass } from './data.js';
@@ -247,7 +249,7 @@ function listTable(themes) {
 function stockChips(s) {
   const out = [];
   if (s.grade) out.push(`${s.grade} 級`);
-  if (s.rs != null) out.push(`RS ${s.rs}`);
+  if (s.rs != null) out.push(`RS 相對強度 ${s.rs}`);
   if ((s.cons_buy || 0) >= 2) out.push(`法人連買 ${s.cons_buy} 日`);
   if ((s.vol_ratio || 0) >= 1.2) out.push(`量增 ${num((s.vol_ratio - 1) * 100, 0)}%`);
   if (s.bias != null) out.push(`乖離 ${num(Math.abs(s.bias), 0)}%`);
@@ -259,7 +261,7 @@ function picks(d) {
   const sec = h('section', { class: 'cy', style: { display: 'flex', flexDirection: 'column', gap: '4px' } },
     h('div', { style: { display: 'flex', flexWrap: 'wrap', alignItems: 'baseline', gap: '10px', marginBottom: '6px' } },
       h('h3', { class: 'st', style: { fontSize: '16px' } }, '今日精選股 ', h('span', { class: 'tag' }, '// TOP PICKS')),
-      h('span', { class: 'note' }, '五因子全中：A/B 級・RS ≥ 80・法人連買・量增・低乖離且非背離（評級讀今日共用報告）')));
+      h('span', { class: 'note' }, '五因子全中：A/B 級・RS 相對強度 ≥ 80・法人連買・量增・低乖離且非背離（評級讀今日共用報告）', info('theme.five', '五因子'))));
   if (!p.full.length) sec.append(h('div', { class: 'note', style: { padding: '8px 4px' } },
     d.scanned ? '今日沒有五因子全中的個股。' : '尚未掃描，按「重新掃描」後產生。'));
   p.full.forEach((s, i) => sec.append(h('a', { href: '#', class: 'pick', onclick: e => { e.preventDefault(); openStock(s.symbol); } },
@@ -384,7 +386,7 @@ async function loadRanking() {
       h('div', { style: { display: 'flex', alignItems: 'baseline', gap: '10px', padding: '0 20px 12px', flexWrap: 'wrap' } },
         h('h3', { class: 'st' }, '推薦名單 ', h('span', { class: 'tag' }, '// RECOMMEND')),
         h('span', { class: 'note' }, '題材成分股中共用報告為 A／B 級者；A 優先，再依 RS 由高到低。評級直接讀報告快照。')),
-      tbl(['股票', '題材', '訊號', 'RS', '報告時間 · 來源', ''], rt, ['left', 'left', 'left', 'right', 'left', 'right'])),
+      tbl(['股票', '題材', '訊號', withInfo('RS 相對強度', 'rs'), '報告時間 · 來源', ''], rt, ['left', 'left', 'left', 'right', 'left', 'right'])),
     h('div', { class: 'note' }, '排行數字取自題材掃描的當日快取（只供顯示，不參與評分）。'));
 }
 
@@ -465,11 +467,11 @@ function memberBlock(d, sub, title, members, agg, idx) {
       h('button', { class: 'btn sm', 'aria-expanded': String(!collapsed), onclick: toggle }, collapsed ? '▸' : '▾'),
       h('h3', { class: 'st' }, title),
       agg && agg.momentum !== null && agg.momentum !== undefined ? h('span', { class: 'note' }, '動能 ', h('span', { class: `mono ${dirClass(agg.momentum)}` }, pctText(agg.momentum, 1))) : null,
-      agg && agg.inst_avail ? h('span', { class: 'note', title: '法人淨買指標（−100～+100）' }, '法人 ', h('span', { class: `mono ${dirClass(agg.inst_net)}` }, `${agg.inst_net > 0 ? '+' : ''}${agg.inst_net}`)) : null,
+      agg && agg.inst_avail ? h('span', { class: 'note', title: '法人淨買指標（−100～+100）' }, '法人 ', chg(agg.inst_net, { dec: 0, style: 'sign' })) : null,
       agg && agg.diverge ? h('span', { style: { color: '#FBBF24' }, title: '價量與籌碼方向不一致' }, '△ 背離') : null,
       h('span', { class: 'note' }, `${members.length} 檔`), subTools),
     collapsed ? null : h('div', { class: 'tscroll' }, h('table', { class: 't c' },
-      h('thead', {}, h('tr', {}, ...['#', '代號 名稱', '現價', '今日', `${V.lookback === 1 ? 5 : V.lookback} 日`, 'RS', '法人（張）', '訊號', '分析報告', '自選', '移除'].map((x, i) =>
+      h('thead', {}, h('tr', {}, ...['#', '代號 名稱', '現價', '今日', `${V.lookback === 1 ? 5 : V.lookback} 日`, withInfo('RS 相對強度', 'rs'), '法人（張）', '訊號', '分析報告', '自選', '移除'].map((x, i) =>
         h('th', { scope: 'col', style: { textAlign: [2, 3, 4, 5, 6].includes(i) ? 'right' : [9, 10].includes(i) ? 'center' : 'left' } }, x)))),
       tb)));
 }
@@ -499,8 +501,9 @@ function memberRow(d, m, i) {
     h('td', { class: `mono ${dirClass(x.chg1)}`, style: { textAlign: 'right' } }, pctText(x.chg1, 1)),
     h('td', { class: `mono ${dirClass(chg)}`, style: { textAlign: 'right' } }, pctText(chg, 1)),
     h('td', { class: 'mono', style: { textAlign: 'right' } }, x.rs ?? '—'),
-    h('td', { class: `mono ${dirClass(x.inst)}`, style: { textAlign: 'right' }, title: x.inst_ok ? `外資 ${num(x.foreign_5d)}／投信 ${num(x.trust_5d)}／自營 ${num(x.dealer_5d)}（近 5 日）` : '無法人資料' },
-      x.inst_ok ? `${x.inst > 0 ? '+' : x.inst < 0 ? '−' : ''}${num(Math.abs(x.inst), 0)}` : '—'),
+    (() => { const f = x.inst_ok ? chgFmt(x.inst, { dec: 0, style: 'sign' }) : { text: '—', cls: 'flat' };
+      return h('td', { class: `mono ${f.cls}`, style: { textAlign: 'right' },
+        title: x.inst_ok ? `外資 ${chgFmt(x.foreign_5d, { dec: 0, style: 'sign' }).text}／投信 ${chgFmt(x.trust_5d, { dec: 0, style: 'sign' }).text}／自營 ${chgFmt(x.dealer_5d, { dec: 0, style: 'sign' }).text}（近 5 日，張）` : '無法人資料' }, f.text); })(),
     h('td', { style: { whiteSpace: 'nowrap' } }, sn ? h('span', { style: { display: 'inline-flex', gap: '6px', alignItems: 'center' } }, badge(sn.grade, false, 'small'),
       sn.short_act ? h('span', { class: `soft ${toneClass(sn.short_act)}`, title: sn.short_act, style: { display: 'inline-block', maxWidth: '130px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', verticalAlign: 'middle' } }, sn.short_act) : null) : h('span', { class: 'note' }, '—')),
     h('td', {}, rep),

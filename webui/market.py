@@ -82,6 +82,21 @@ def _resample(df, interval):
     return out.dropna(subset=['Close'])
 
 
+def clean_ohlc(df):
+    """送進圖表前一律清洗：排序、去除重複日期（保留最後一筆）、去掉收盤無效（NaN／≤0）的列
+    （例如 Yahoo 在當日尚無成交時附上的空白列），開高低無效時以收盤補，並修正高低價。"""
+    import pandas as pd
+    df = df[~df.index.duplicated(keep='last')].sort_index()
+    df = df[pd.to_numeric(df['Close'], errors='coerce') > 0].copy()
+    for c in ('Open', 'High', 'Low'):
+        v = pd.to_numeric(df[c], errors='coerce')
+        df[c] = v.where(v > 0, df['Close'])
+    df['High'] = df[['Open', 'High', 'Low', 'Close']].max(axis=1)
+    df['Low'] = df[['Open', 'High', 'Low', 'Close']].min(axis=1)
+    df['Volume'] = pd.to_numeric(df['Volume'], errors='coerce').fillna(0).clip(lower=0)
+    return df
+
+
 def _series(idx, values, digits=4):
     pts = []
     for t, v in zip(idx, values):
@@ -105,6 +120,9 @@ def get_chart(symbol, interval='D', rng='6M', history_fn=None):
     df = df[['Open', 'High', 'Low', 'Close', 'Volume']].copy()
     if getattr(df.index, 'tz', None) is not None:
         df.index = df.index.tz_localize(None)
+    df = clean_ohlc(df)
+    if df.empty:
+        raise ValueError(f"{symbol} 的價格資料沒有有效的 K 線")
     df = _resample(df, interval)
 
     # 指標用完整抓取區間計算（暖機），最後才裁切顯示範圍

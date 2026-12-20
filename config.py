@@ -35,6 +35,7 @@ class QuantConfig:
     
     # 無風險利率（年化，可動態更新）
     RISK_FREE_RATE = 0.045  # 預設 4.5%（2024年美國10年期公債收益率約水準）
+    RISK_FREE_RATE_TW = 0.016  # 回測 v2 用：台灣無風險利率（約一年期定存），不連網
     
     # PE Band 計算參數
     PE_HISTORY_YEARS = 5  # PE 歷史區間計算年數

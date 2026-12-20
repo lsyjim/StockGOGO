@@ -1,7 +1,8 @@
 // 主畫面：今日總覽 // MARKET OVERVIEW
 import { $, h, call, runJob, state, on, toast, num, price, pctText, dirClass, signed, badge, ring, barsSvg,
          sparkline, ICONS, setSymbol, goto, store } from './core.js';
-import { priceChart, indicatorChart, syncRange } from './charts.js';
+import { info } from './help.js';
+import { priceChart, indicatorChart, syncHosts, resetButton } from './charts.js';
 import { createAIPanel } from './ai_panel.js';
 import { loadWatchlist, loadQuotes, toneClass } from './data.js';
 import { confirmScanAll, isScanning, scanStatus } from './scan.js';
@@ -11,6 +12,7 @@ let R = {};               // DOM refs
 let charts = null;
 let ai = null;
 let seq = 0;              // 切換股票時丟棄過期結果
+let chartSeq = 0;         // 切換週期／區間時丟棄過期的 K 線
 const view = { interval: store.get('ov.interval', 'D'), range: store.get('ov.range', '6M'), filter: 'all' };
 
 export function init(root) {
@@ -51,13 +53,12 @@ export function init(root) {
       h('div', { style: { marginLeft: 'auto', display: 'flex', gap: '8px' } }, R.intSeg, R.rngSeg)),
     h('div', { style: { position: 'relative' } }, R.chartEl, R.chartMsg),
     h('div', { class: 'legend' }, h('span', {}, h('span', { style: { color: '#FBBF24' } }, '●'), ' MA5'),
-      h('span', {}, h('span', { style: { color: '#38E1FF' } }, '●'), ' MA20'), R.asOf,
-      h('span', { style: { marginLeft: 'auto' } }, h('a', { href: 'https://www.tradingview.com/', target: '_blank', rel: 'noopener', style: { color: '#7F9BC2' } }, 'TradingView Lightweight Charts™'),
-        ' · 指標僅供顯示，不參與評分')),
+      h('span', {}, h('span', { style: { color: '#38E1FF' } }, '●'), ' MA20'), R.asOf, R.resetSlot = h('span', {}),
+      h('span', { style: { marginLeft: 'auto' } }, '指標僅供顯示，不參與評分 · 圖表授權見「關於／授權」')),
     h('div', { class: 'ind3' },
-      h('div', { class: 'indbox' }, h('div', { class: 'h' }, h('b', {}, 'KD (9)'), R.kdVal), R.kdEl),
-      h('div', { class: 'indbox' }, h('div', { class: 'h' }, h('b', {}, 'RSI'), R.rsiVal), R.rsiEl),
-      h('div', { class: 'indbox' }, h('div', { class: 'h' }, h('b', {}, 'MACD'), R.macdVal), R.macdEl)));
+      h('div', { class: 'indbox' }, h('div', { class: 'h' }, h('b', {}, 'KD (9)', info('ind.kd', 'KD')), R.kdVal), R.kdEl),
+      h('div', { class: 'indbox' }, h('div', { class: 'h' }, h('b', {}, 'RSI', info('ind.rsi', 'RSI')), R.rsiVal), R.rsiEl),
+      h('div', { class: 'indbox' }, h('div', { class: 'h' }, h('b', {}, 'MACD', info('ind.macd', 'MACD')), R.macdVal), R.macdEl)));
 
   R.ring = h('div', {});
   R.score = h('div', { class: 'mono', style: { fontSize: '24px', fontWeight: 600 } }, '—');
@@ -103,8 +104,10 @@ export function init(root) {
   root.append(h('div', { class: 'row' }, wlPanel, R.ai));
   ai = createAIPanel(R.ai, { variant: 'compact' });
 
-  charts = { main: priceChart(R.chartEl), kd: indicatorChart(R.kdEl, 'kd'), rsi: indicatorChart(R.rsiEl, 'rsi'), macd: indicatorChart(R.macdEl, 'macd') };
-  syncRange(charts.main.chart, [charts.kd.chart, charts.rsi.chart, charts.macd.chart]);
+  charts = { main: priceChart(R.chartEl, { onRetry: loadChart }), kd: indicatorChart(R.kdEl, 'kd'),
+             rsi: indicatorChart(R.rsiEl, 'rsi'), macd: indicatorChart(R.macdEl, 'macd') };
+  syncHosts(charts.main, [charts.kd, charts.rsi, charts.macd]);
+  R.resetSlot.append(resetButton(charts.main, charts.kd, charts.rsi, charts.macd));
 
   on('symbol', () => { if (R.root.classList.contains('active')) loadSymbol(); else R.stale = true; });
   on('watchlist', renderWatchlist);
@@ -174,12 +177,13 @@ async function loadSymbol() {
 async function loadChart() {
   markSeg();
   const sym = state.symbol;
+  const my = ++chartSeq;
   R.chartMsg.classList.remove('hidden');
   R.chartMsg.innerHTML = '';
   R.chartMsg.append(h('span', { class: 'spinner' }), '載入 K 線…');
   try {
     const d = await runJob('start_chart', [sym, view.interval, view.range]);
-    if (sym !== state.symbol) return;
+    if (my !== chartSeq || sym !== state.symbol) return;          // 晚到的舊資料不覆蓋新圖
     charts.main.set(d); charts.kd.set(d); charts.rsi.set(d); charts.macd.set(d);
     const L = d.last || {};
     R.kdVal.innerHTML = `<span class="mono" style="color:#FBBF24">K ${num(L.k, 1)}</span> <span class="mono" style="color:#38E1FF">D ${num(L.d, 1)}</span>`;
@@ -189,8 +193,9 @@ async function loadChart() {
     if (!state.analyses[sym]) setPriceHeader(L.close, L.close - L.prev_close, (L.close / L.prev_close - 1) * 100);
     R.chartMsg.classList.add('hidden');
   } catch (e) {
-    R.chartMsg.innerHTML = '';
-    R.chartMsg.append(h('span', { class: 'up' }, `K 線載入失敗：${e.message}`));
+    if (my !== chartSeq) return;
+    R.chartMsg.classList.add('hidden');
+    charts.main.fail(e);
   }
 }
 
