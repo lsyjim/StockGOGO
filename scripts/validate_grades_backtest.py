@@ -1,5 +1,7 @@
 import pandas as pd, numpy as np
-d=pd.read_csv('/dev/stdin' if False else __import__('os').path.expanduser('~/mnt/StockGOGOV2/backtest_results/bp16_verify/trades.csv'),
+from pathlib import Path
+PROJECT=Path(__file__).resolve().parents[1]   # 專案資料夾
+d=pd.read_csv(PROJECT/'backtest_results'/'bp16_verify'/'trades.csv',
   usecols=['as_of','symbol','grade','regime','ret_5_net','ret_10_net','ret_20_net'],dtype={'symbol':str},low_memory=False)
 d['as_of']=pd.to_datetime(d.as_of)
 for h in (5,10,20):

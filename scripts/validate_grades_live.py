@@ -1,6 +1,7 @@
 import pandas as pd, numpy as np, os, sqlite3, json
-P=os.path.expanduser('~/mnt/StockGOGOV2/')
-d=pd.read_csv(P+'backtest_results/bp16_verify/trades.csv',
+from pathlib import Path
+PROJECT=Path(__file__).resolve().parents[1]   # 專案資料夾
+d=pd.read_csv(PROJECT/'backtest_results'/'bp16_verify'/'trades.csv',
   usecols=['as_of','symbol','grade','entry','exit_5','exit_20','ret_20_net'],dtype={'symbol':str},low_memory=False)
 d['as_of']=pd.to_datetime(d.as_of)
 d['ex20']=d.ret_20_net-d.groupby('as_of').ret_20_net.transform('mean')
@@ -23,7 +24,7 @@ for sym,g in d.groupby('symbol'):
     dates=g.as_of.values; e5=g.exit_5.values
     for i in range(len(g)-6):
         if not np.isnan(e5[i]): pb.append((sym,pd.Timestamp(dates[i+6]),e5[i]))
-c=sqlite3.connect('file:'+P+'watchlist_v4.db?mode=ro',uri=True)
+c=sqlite3.connect((PROJECT/'watchlist_v4.db').as_uri()+'?mode=ro',uri=True)   # 唯讀
 h=pd.read_sql("select id,symbol,analysis_date,recommendation,analysis_data from analysis_history",c)
 h['date']=pd.to_datetime(h.analysis_date.str[:10])
 h['px']=h.analysis_data.map(lambda s: (json.loads(s) or {}).get('current_price') if s else None)
@@ -59,4 +60,7 @@ order=['A','B','C','WAIT','SKIP','SELL','舊版格式']
 t=h.groupby('grade').agg(n=('px','size'),n20=('r20','count'),r5=('r5','mean'),r20=('r20','mean'),
    win20=('r20',lambda x:(x.dropna()>0).mean()*100),ex20=('ex_r20','mean'),n60=('r60','count'),r60=('r60','mean'))
 print(t.reindex([o for o in order if o in t.index]).round(2))
-h.drop(columns=['analysis_data']).to_csv(os.path.expanduser('~/val/live.csv'),index=False)
+out=PROJECT/'backtest_results'/'validation'/'live.csv'
+out.parent.mkdir(parents=True,exist_ok=True)
+h.drop(columns=['analysis_data']).to_csv(out,index=False)
+print('\n明細已存到',out)
