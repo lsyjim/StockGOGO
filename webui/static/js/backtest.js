@@ -290,8 +290,8 @@ function ruleTable(res, sel, onPick, portfolio = false) {
           h('td', { class: 'mono', style: TD }, plain(s.avg_hold, 1)),
           h('td', { class: 'mono', style: TD }, plain(s.avg_giveback, 2, '%')));
       })))),
-    h('div', { class: 'bt-sub' }, portfolio ? '點一列切換下方的 KPI、回撤與交易明細。最佳＝每筆期望值最高。'
-      : '點一列切換下方的 KPI、買賣點與交易明細。最佳＝每筆期望值最高（樣本少時僅供參考）。'));
+    h('div', { class: 'bt-sub' }, portfolio ? '點一列切換下方的 KPI、回撤與交易明細。最佳＝樣本達 30 筆的規則中，每筆期望值最高。'
+      : '點一列切換下方的 KPI、買賣點與交易明細。最佳＝樣本達 30 筆的規則中，每筆期望值最高（都不足就不標）。'));
 }
 
 function equityPanel(res, sel, { base = 1, bench = null, benchLabel = '買入持有' } = {}) {

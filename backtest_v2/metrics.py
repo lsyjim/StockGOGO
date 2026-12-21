@@ -50,12 +50,13 @@ def _reason_group(r):
     return r[:12]
 
 
-def equity_stats(points, rf=None):
-    """points：[{'time','value'}] 每日淨值。回傳總報酬、年化（CAGR）、最大回撤、夏普（台灣無風險利率）。"""
+def equity_stats(points, rf=None, base=None):
+    """points：[{'time','value'}] 每日淨值。回傳總報酬、年化（CAGR）、最大回撤、夏普（台灣無風險利率）。
+    base＝期初投入資金；第一天開盤就進場的曲線（買入持有）要給，才會算到第一天的成本與漲跌。"""
     rf = _QC.RISK_FREE_RATE_TW if rf is None else rf
     if not points or len(points) < 2 or points[0]['value'] <= 0:
         return {'total_return': None, 'annual_return': None, 'max_drawdown': None, 'sharpe': None}
-    v = [p['value'] for p in points]
+    v = ([float(base)] if base else []) + [p['value'] for p in points]
     total = v[-1] / v[0] - 1
     d0 = datetime.date.fromisoformat(points[0]['time'])
     d1 = datetime.date.fromisoformat(points[-1]['time'])

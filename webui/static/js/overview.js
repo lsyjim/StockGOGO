@@ -186,11 +186,12 @@ async function loadChart() {
     if (my !== chartSeq || sym !== state.symbol) return;          // 晚到的舊資料不覆蓋新圖
     charts.main.set(d); charts.kd.set(d); charts.rsi.set(d); charts.macd.set(d);
     const L = d.last || {};
+    lastBar = { sym, ...L };
     R.kdVal.innerHTML = `<span class="mono" style="color:#FBBF24">K ${num(L.k, 1)}</span> <span class="mono" style="color:#38E1FF">D ${num(L.d, 1)}</span>`;
     R.rsiVal.innerHTML = `<span class="mono" style="color:#A5C8FF">RSI14 ${num(L.rsi, 1)}</span>`;
     R.macdVal.innerHTML = `<span class="mono" style="color:#FBBF24">DIF ${num(L.dif, 2)}</span> <span class="mono" style="color:#38E1FF">MACD ${num(L.macd, 2)}</span> <span class="mono ${L.osc >= 0 ? 'up' : 'down'}">OSC ${signed(L.osc, 2)}</span>`;
     R.asOf.textContent = `資料至 ${L.date || ''}`;
-    if (!state.analyses[sym]) setPriceHeader(L.close, L.close - L.prev_close, (L.close / L.prev_close - 1) * 100);
+    if (state.analyses[sym]?.price_change == null) setPriceHeader(L.close, L.close - L.prev_close, (L.close / L.prev_close - 1) * 100);
     R.chartMsg.classList.add('hidden');
   } catch (e) {
     if (my !== chartSeq) return;
@@ -228,6 +229,8 @@ function setPriceHeader(p, chg, pct) {
   R.chg.textContent = (chg === null || chg === undefined || Number.isNaN(chg)) ? '—' : `${chg > 0 ? '▲' : chg < 0 ? '▼' : ''} ${price(Math.abs(chg))} · ${num(Math.abs(pct), 2)}%`;
 }
 
+let lastBar = null;
+
 function renderPending() {
   R.ring.innerHTML = ''; R.ring.append(ring(0, '…', false));
   R.score.innerHTML = '<span class="muted" style="font-size:14px">分析中…</span>';
@@ -239,7 +242,9 @@ function renderAnalysis(p) {
   const v = p.verdict || {};
   const plan = v.plan || {};
   if (p.name) R.name.textContent = String(p.name).replace(new RegExp(`^${p.symbol}\\s*`), '');
-  setPriceHeader(p.current_price, p.price_change, p.price_change_pct);
+  if (p.price_change == null && lastBar && lastBar.sym === p.symbol && lastBar.prev_close) {      // 休市日分析：用 K 線的前一日收盤
+    setPriceHeader(lastBar.close, lastBar.close - lastBar.prev_close, (lastBar.close / lastBar.prev_close - 1) * 100);
+  } else setPriceHeader(p.current_price, p.price_change, p.price_change_pct);
   R.ring.innerHTML = ''; R.ring.append(ring(v.score, v.grade, plan.is_exit));
   R.gradeLabel.textContent = `綜合評級 · ${v.grade_label || v.grade || '—'}`;
   R.score.innerHTML = '';

@@ -184,3 +184,37 @@ def test_signal_stats_matches_signal_backtest_formula():
     assert smp[1]['groups'] == ['C', 'R']
     out = S.summarize(smp, [5, 10])
     assert {r['group']: r['n'] for r in out['table']} == {'A': 1, 'B': 0, 'C': 1, 'R': 1, 'SELL': 0}
+
+
+def test_gap_down_exit_price_counts_in_mae():
+    """跳空跌破持有期低點出場：最大逆勢要含出場價（不會出現報酬比最大逆勢還差）。"""
+    rows = [(100, 101, 99, 100), (100, 102, 99, 100), (100, 101, 98, 99), (94, 95, 93, 94), (94, 95, 93, 94)]
+    df = make_df(rows)
+    r = E.simulate('T', df, {dk(df, 0): {'grade': 'A'}}, ('A',), 'fixed', {'n': 1}, NOCOST_SLIP)
+    t = r['trades'][0]
+    assert t['exit_px'] == 100 and t['mae'] == pytest.approx(-1.0)
+    r = E.simulate('T', df, {dk(df, 0): {'grade': 'A'}}, ('A',), 'fixed', {'n': 2}, NOCOST_SLIP)
+    t = r['trades'][0]
+    assert t['exit_px'] == 94 and t['mae'] == pytest.approx(-6.0) and t['gross'] >= t['mae']
+
+
+def test_buy_hold_stats_measured_from_capital():
+    df = make_df([(100, 111, 99, 110), (110, 111, 109, 110), (110, 122, 109, 121)])
+    bh = E.simulate('T', df, {}, (), 'fixed', None, NOCOST_SLIP)['buy_hold']
+    want = (121 * (1 - FEE - TAX)) / (100 * (1 + FEE)) - 1
+    assert M.equity_stats(bh, base=1.0)['total_return'] == pytest.approx(want * 100, abs=0.01)
+
+
+def test_best_rule_needs_enough_trades():
+    from webui.backtest_v2_bridge import _best
+    r = lambda k, n, e: {'key': k, 'stats': {'n': n, 'expectancy': e, 'low_sample': n < M.MIN_TRADES}}
+    assert _best([r('few', 4, 16.0), r('many', 60, 3.0)]) == 'many'
+    assert _best([r('few', 4, 16.0)]) is None
+
+
+def test_payload_hides_zero_change_when_not_trading_day():
+    from webui import analysis
+    mk = lambda day: {'symbol': '2330', 'generated_at': '2026-12-20 21:20:00', 'verdict': {'data_date': day},
+                      'result': {'current_price': 2125.0, 'prev_close': 2125.0, 'price_change': 0.0, 'price_change_pct': 0.0}}
+    assert analysis.payload(mk('2026-12-18'))['price_change'] is None
+    assert analysis.payload(mk('2026-12-20'))['price_change'] == 0

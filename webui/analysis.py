@@ -238,6 +238,12 @@ def payload(snapshot):
             'version', 'generated_at', 'source', 'source_label', 'trading_date', 'is_today',
             'stale', 'stale_reason', 'mode', 'grade', 'score', 'stamp')},
     }
+    # 非交易日或開盤前分析時，分析端的「昨收」會等於最後一根收盤（漲跌恆為 0）。
+    # 這不是真的平盤：只在顯示層清成空值（畫面顯示 — 或改用 K 線的前一日收盤），分析結果不動。
+    if out['price_change'] == 0 and out['current_price'] == out['prev_close']:
+        day, made = str(verdict.get('data_date') or '')[:10], str(out['analyzed_at'] or '')[:10]
+        if day and made and day < made:
+            out['prev_close'] = out['price_change'] = out['price_change_pct'] = None
     return to_jsonable(out)
 
 

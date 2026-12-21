@@ -134,6 +134,14 @@ def _prepare(job, symbols, start, end, force=False, p0=0.0, p1=0.85):
         out[sym] = {'df': df, 'grades': g, 'ind': XR.indicators(df)}
     if not out:
         raise ValueError('沒有任何股票有足夠的價格資料（至少 80 個交易日）')
+    if len(symbols) > 1:
+        warns.insert(0, '選股偏誤：用「現在」的清單回測過去，清單裡多半是已經漲過、後來才被加入的股票，報酬會偏高，不能當成未來的預期')
+    miss = sum(1 for v in out.values() for r in v['grades'].values() if not r.get('chip_ok'))
+    total = sum(len(v['grades']) for v in out.values())
+    if total and miss / total > 0.02:
+        warns.append(f'籌碼缺漏：{miss / total * 100:.0f}% 的評級日沒有當時的法人資料，那些日子的評級只看價量')
+    cool = [w for w in warns if '冷卻中' in w]              # 冷卻訊息每檔都會重複（只差分鐘數）→ 留一則
+    warns = [w for w in warns if w not in cool[1:]]
     return out, list(dict.fromkeys(warns)), skipped
 
 
@@ -204,13 +212,12 @@ def run_strategy(job, cfg):
         results.append({
             'key': key, 'label': XR.rule_label(key, params), 'params': params,
             'stats': M.trade_stats(trades), 'stats_is': M.trade_stats(ins), 'stats_oos': M.trade_stats(oos),
-            'equity_stats': M.equity_stats(eq), 'bh_stats': M.equity_stats(bh),
+            'equity_stats': M.equity_stats(eq), 'bh_stats': M.equity_stats(bh, base=1.0),
             'equity': _pack_curve(eq), 'drawdown': M.drawdown(eq), 'buy_hold': _pack_curve(bh),
             'trades': [{k3: v for k3, v in t.items() if k3 not in ('buy_cash', 'pnl')} for t in trades],
             'markers': markers, 'deferred': deferred,
         })
-    ranked = [r for r in results if r['stats']['n']]
-    best = max(ranked, key=lambda r: r['stats']['expectancy'])['key'] if ranked else None
+    best = _best(results)
     grade_dist = {}
     for d in data.values():
         for row in d['grades'].values():
@@ -223,6 +230,26 @@ def run_strategy(job, cfg):
         'results': results, 'best': best, 'warnings': warns, 'grade_dist': grade_dist,
         'candles': {s: _candles(data[s]['df'], start, end) for s in show},
     })
+
+
+def _best(results):
+    """「最佳」＝樣本足夠（≥ MIN_TRADES 筆）的規則裡每筆期望值最高者；全部不足時不標。"""
+    ok = [r for r in results if r['stats']['n'] and not r['stats']['low_sample']]
+    return max(ok, key=lambda r: r['stats']['expectancy'])['key'] if ok else None
+
+
+def _concentration(results):
+    """獲利是否集中在少數幾筆：前 3 大獲利佔總損益超過一半就提醒。"""
+    out = []
+    for r in results:
+        pnl = sorted((t.get('pnl') or 0 for t in r['trades']), reverse=True)
+        tot, top = sum(pnl), sum(pnl[:3])
+        if tot > 0 and len(pnl) > 3 and top / tot > 0.5:
+            out.append(f"{r['label']}：前 3 大獲利佔總損益 {top / tot * 100:.0f}%")
+        still = sum(1 for t in r['trades'] if t.get('reason') == '回測結束平倉')
+        if pnl and still / len(pnl) > 0.2:
+            out.append(f"{r['label']}：{len(pnl)} 筆中有 {still} 筆到期末仍未出場，報酬是以期末收盤估算")
+    return out
 
 
 # ── 2. 訊號統計 ─────────────────────────────────────────────────────────
@@ -282,10 +309,10 @@ def run_portfolio(job, cfg):
             bench = _pack_curve(r['buy_hold'], capital)
     except Exception as e:
         warns.append(f'基準 {bench_key} 載入失敗：{e}')
-    ranked = [r for r in results if r['stats']['n']]
+    warns += _concentration(results)
     job.update('完成', 1.0)
     return to_jsonable({'mode': 'portfolio', 'label': label, 'symbols': list(data), 'skipped': skipped,
                         'start': start, 'end': end, 'capital': capital, 'cost': cost.to_dict(),
-                        'benchmark': bench_key, 'bench': bench, 'bench_stats': M.equity_stats(bench),
+                        'benchmark': bench_key, 'bench': bench, 'bench_stats': M.equity_stats(bench, base=capital),
                         'results': results, 'warnings': warns,
-                        'best': max(ranked, key=lambda r: r['stats']['expectancy'])['key'] if ranked else None})
+                        'best': _best(results)})

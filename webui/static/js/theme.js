@@ -172,12 +172,12 @@ function kpis(d) {
   }).catch(() => {});
   const lbTxt = `${V.lookback} 日`;
   return h('div', { class: 'kpi4' },
-    card('動能最強', k.strongest ? k.strongest.name : '—',
+    card(withInfo('動能最強', 'theme.momentum'), k.strongest ? k.strongest.name : '—',
       k.strongest ? h('span', {}, `${lbTxt} `, h('span', { class: `mono ${dirClass(k.strongest.momentum)}` }, pctText(k.strongest.momentum, 1))) : h('span', { class: 'note' }, '尚未掃描')),
-    card('法人最買超', k.most_inst ? k.most_inst.name : '—',
+    card(withInfo('法人最買超', 'theme.inst_net'), k.most_inst ? k.most_inst.name : '—',
       k.most_inst ? h('span', { style: { color: '#FBBF24' } }, `${k.most_inst.inst_buy}/${k.most_inst.inst_avail} 檔近 5 日三大法人淨買`) : h('span', { class: 'note' }, '尚無法人資料')),
     card('加權指數', taiex, taiexChg),
-    card('背離警示', h('span', {}, h('span', { class: 'mono' }, String(k.diverge_count)), ' 個題材'), h('span', { style: { color: '#7F9BC2' } }, '價量與籌碼方向不一致')));
+    card(withInfo('背離警示', 'theme.diverge'), h('span', {}, h('span', { class: 'mono' }, String(k.diverge_count)), ' 個題材'), h('span', { style: { color: '#7F9BC2' } }, '價量與籌碼方向不一致')));
 }
 
 const SORTS = { momentum: ['動能', t => t.momentum ?? -999], inst: ['法人', t => t.inst_net ?? -999],
@@ -431,8 +431,8 @@ function renderDetail(d) {
   const a = d.agg;
   const stat = (k, v) => h('div', { class: 'stat' }, h('div', { class: 'k' }, k), h('div', { class: 'v' }, v));
   const head = h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: '10px', alignItems: 'center' } },
-    stat(`${V.lookback} 日動能`, h('span', { class: dirClass(a.momentum) }, pctText(a.momentum, 1))),
-    stat('法人', a.inst_avail ? h('span', { class: dirClass(a.inst_net) }, `${a.inst_buy}/${a.inst_avail} 檔淨買`) : '—'),
+    stat(withInfo(`${V.lookback} 日動能`, 'theme.momentum'), h('span', { class: dirClass(a.momentum) }, pctText(a.momentum, 1))),
+    stat(withInfo('法人', 'theme.inst_net'), a.inst_avail ? h('span', { class: dirClass(a.inst_net) }, `${a.inst_buy}/${a.inst_avail} 檔淨買`) : '—'),
     stat('家數', `${d.count} 檔`),
     stat('今日報告覆蓋', `${d.reports_today} / ${d.count}`),
     biasBadge(a),

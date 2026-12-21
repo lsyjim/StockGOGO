@@ -170,7 +170,8 @@ function render(p) {
   R.priceLine.innerHTML = '';
   R.priceLine.append(
     h('span', { class: 'mono', style: { fontSize: '22px', color: '#DCEBFF' } }, price(p.current_price)),
-    h('span', { class: `mono ${chgFmt(p.price_change).cls}` }, `${chgFmt(p.price_change).text.split(' ')[0]} ${price(Math.abs(p.price_change ?? 0))} · ${num(Math.abs(p.price_change_pct ?? 0), 2)}%`),
+    p.price_change == null ? h('span', { class: 'muted', title: '休市日或開盤前分析，沒有當日漲跌' }, '漲跌 —')
+      : h('span', { class: `mono ${chgFmt(p.price_change).cls}` }, `${chgFmt(p.price_change).text.split(' ')[0]} ${price(Math.abs(p.price_change ?? 0))} · ${num(Math.abs(p.price_change_pct ?? 0), 2)}%`),
     h('span', {}, `｜籌碼資料：截至 ${fmtDate(lastChip?.date)}`),
     h('span', {}, `｜資料基準：${dday(v.data_date)}`),
     h('span', { title: `快照版本 v${sn.version || '—'}` }, `｜${reportNote(sn)}`));

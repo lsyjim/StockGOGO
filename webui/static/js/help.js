@@ -5,6 +5,7 @@ import { h, call } from './core.js';
 let REG = null;
 let loading = null;
 let open = null;          // { btn, pop }
+let seq = 0;              // 等待說明載入期間又被點／關掉時，讓舊的開啟動作作廢
 
 export function loadHelp() {
   if (REG) return Promise.resolve(REG);
@@ -14,6 +15,7 @@ export function loadHelp() {
 loadHelp();
 
 function close(focusBack = false) {
+  seq += 1;
   if (!open) return;
   const { btn, pop } = open;
   open = null;
@@ -63,7 +65,9 @@ export function info(key, label) {
     e.preventDefault(); e.stopPropagation();
     if (open && open.btn === btn) { close(); return; }
     close();
+    const my = seq;
     const reg = await loadHelp();
+    if (my !== seq || !btn.isConnected) return;
     const pop = card(key, reg[key]);
     document.body.append(pop);
     place(btn, pop);

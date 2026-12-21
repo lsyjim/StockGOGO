@@ -1,5 +1,6 @@
 // AI 判讀面板（總覽精簡版 / 報告完整版）——流程沿用 ai_interpreter，結果只顯示與存檔
 import { h, call, waitJob, toast, confirmBox, esc, mdToHtml, ICONS } from './core.js';
+import { info, withInfo } from './help.js';
 
 let _config = null;
 async function config() { return (_config ||= await call('ai_config')); }
@@ -41,16 +42,16 @@ export function createAIPanel(root, { variant = 'full' } = {}) {
     modelSel.style.height = '34px'; modelSel.style.fontSize = '12px'; modelSel.style.marginLeft = 'auto';
     modelSel.style.color = '#B9CCE8'; modelSel.style.background = 'transparent';
     provBox.append(modelSel);
-    root.append(provBox, h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: '6px' } }, chipMode, chipWeb, chipHist), out,
+    root.append(provBox, h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: '6px', alignItems: 'center' } }, chipMode, chipWeb, chipHist, info('ai.mode', 'AI 模式')), out,
       h('label', { class: 'askbox' }, qInput, h('button', { 'aria-label': '送出', html: ICONS.send, onclick: () => start() })),
       h('div', { style: { display: 'flex', gap: '8px', alignItems: 'center' } }, cancelBtn,
         h('span', { class: 'note', style: { marginLeft: 'auto' } }, '完整面板與歷史判讀在「完整報告」')));
   } else {
     root.append(provBox,
       h('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(2,minmax(0,1fr))', gap: '8px' } },
-        h('label', { class: 'lb' }, '模型', modelSel), h('label', { class: 'lb' }, '模式', modeSel)),
-      h('label', { class: 'chk' }, webChk, webNote),
-      h('label', { class: 'chk' }, histChk, histLabel),
+        h('label', { class: 'lb' }, withInfo('模型', 'ai.provider'), modelSel), h('label', { class: 'lb' }, withInfo('模式', 'ai.mode'), modeSel)),
+      h('label', { class: 'chk' }, webChk, webNote, info('ai.web', '網路搜尋')),
+      h('label', { class: 'chk' }, histChk, histLabel, info('ai.history', '納入區間變化')),
       h('div', { style: { display: 'flex', gap: '8px' } }, startBtn, cancelBtn),
       out,
       h('label', { class: 'lb' }, '補充問題', qInput),

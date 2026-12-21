@@ -6,6 +6,9 @@ import { loadWatchlist, loadThemes, toneClass } from './data.js';
 import { openTheme } from './theme.js';
 import { stampCell } from './snapshot.js';
 import { startScan, confirmScanAll, track, isScanning, scanStatus } from './scan.js';
+import { withInfo } from './help.js';
+
+const WL_HELP = { 分: 'rep.score', 評級: 'rep.grade', 'R 軌': 'rep.grade.R', 建議: 'rep.02' };
 
 let R = {};
 const F = { theme: 'all', grade: 'all', q: '', sort: store.get('wl.sort', 'score') };
@@ -205,7 +208,7 @@ function listPanel() {
         h('thead', { style: { position: 'sticky', top: 0, zIndex: 1 } }, h('tr', {},
           h('th', { scope: 'col', style: { width: '36px' } }, R.checkAll),
           ...['股票', '所屬題材', '分', '評級', 'R 軌', '建議', '報告', '操作'].map((t, i) =>
-            h('th', { scope: 'col', style: { textAlign: [2].includes(i) ? 'right' : i === 7 ? 'right' : 'left' } }, t)))),
+            h('th', { scope: 'col', style: { textAlign: [2].includes(i) ? 'right' : i === 7 ? 'right' : 'left' } }, WL_HELP[t] ? withInfo(t, WL_HELP[t]) : t)))),
         R.tbody)),
     R.foot);
 }

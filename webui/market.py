@@ -123,6 +123,7 @@ def get_chart(symbol, interval='D', rng='6M', history_fn=None):
     df = clean_ohlc(df)
     if df.empty:
         raise ValueError(f"{symbol} 的價格資料沒有有效的 K 線")
+    day_prev = float(df['Close'].iloc[-2]) if len(df) > 1 else float(df['Close'].iloc[-1])   # 日線昨收（週／月線也用它算當日漲跌）
     df = _resample(df, interval)
 
     # 指標用完整抓取區間計算（暖機），最後才裁切顯示範圍
@@ -152,7 +153,6 @@ def get_chart(symbol, interval='D', rng='6M', history_fn=None):
             for t, v in zip(times, osc_v) if v == v]
 
     last = df.iloc[-1]
-    prev_close = float(df['Close'].iloc[-2]) if len(df) > 1 else float(last['Close'])
     return to_jsonable({
         'symbol': symbol, 'interval': interval, 'range': rng,
         'candles': candles, 'volume': volume,
@@ -160,7 +160,7 @@ def get_chart(symbol, interval='D', rng='6M', history_fn=None):
         'k': _series(times, k[mask], 2), 'd': _series(times, d[mask], 2),
         'rsi': _series(times, rsi[mask], 2),
         'dif': _series(times, dif[mask]), 'macd': _series(times, macd_sig[mask]), 'osc': hist,
-        'last': {'close': float(last['Close']), 'prev_close': prev_close,
+        'last': {'close': float(last['Close']), 'prev_close': day_prev,
                  'date': df.index[-1].strftime('%Y-%m-%d'),
                  'k': _last(k), 'd': _last(d), 'rsi': _last(rsi),
                  'dif': _last(dif), 'macd': _last(macd_sig), 'osc': _last(osc)},

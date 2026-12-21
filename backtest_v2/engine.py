@@ -67,6 +67,8 @@ class Position:
         self.units -= n
         cash = cost.sell_cash(px, n)
         self.sell_cash += cash
+        self.max_high = max(self.max_high, float(px))       # 跳空出場時，成交價也算持有期的高低點
+        self.min_low = min(self.min_low, float(px))
         self.legs.append({'date': date, 'idx': i, 'px': float(px), 'units': n, 'frac': n / self.units0,
                           'reason': reason, 'kind': 'exit' if self.units <= 1e-12 else kind})
         if kind == 'reduce':
